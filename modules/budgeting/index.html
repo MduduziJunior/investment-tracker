@@ -613,6 +613,22 @@ async function fetchBankRates(date){
   bankRateRequests.set(date,request);
   return request;
 }
+function previousRateDay(date,days){
+  return new Date(Date.parse(date+'T00:00:00Z')-days*86400000).toISOString().slice(0,10);
+}
+// Estimates are view-only. Daily caches and ledger snapshots retain the actual publication date.
+function precedingBankQuote(date){
+  if(!validDate(date)||date>today())return null;
+  for(let days=1;days<=7;days++){
+    const day=previousRateDay(date,days),rates=cachedBankRates(day);
+    if(rates)return {day,rates};
+  }
+  return null;
+}
+async function loadAccountRate(date){
+  const exact=await fetchBankRates(date);
+  if(!exact&&!precedingBankQuote(date))await fetchBankRates(previousRateDay(date,1));
+}
 function historicBankFx(date,a,leg){
   const rates=cachedBankRates(date);
   if(!rates||!rates[a.currency]||!rates[leg.currency])return null;
@@ -644,7 +660,7 @@ async function reconcileBankHistory(){
     const days=[...dates];
     for(let i=0;i<days.length;i+=4){
       if(currentProfile()!==p||budgetUser?.id!==owner||window.AurumCloud?.auth.getUser()?.id!==owner||busyLoading||leaving)return;
-      await Promise.all(days.slice(i,i+4).map(fetchBankRates));
+      await Promise.all(days.slice(i,i+4).map(loadAccountRate));
       if(currentProfile()!==p||budgetUser?.id!==owner||window.AurumCloud?.auth.getUser()?.id!==owner||busyLoading||leaving)return;
       if(!writable||!budgetWritable(p,owner)){renderAccounts();continue;}
       const draft=readDraft();
@@ -704,17 +720,29 @@ function accountBalances() {
     if (!a) return;
     a.balance+=leg.main;
     a[leg.kind+'Effect']+=leg.main;
-    const native=bankAmount(p,a,leg,r.accountFx?.[leg.role]||historicBankFx(r.date,a,leg));
-    if (native===null) a.missing.push({kind:leg.kind,key,id:r.id,role:leg.role,date:r.date,description:r.description||r.reference||r.name});
+    const native=bankAmount(p,a,leg,r.accountFx?.[leg.role])??bankAmount(p,a,leg,historicBankFx(r.date,a,leg));
+    if(native===null){
+      const quote=precedingBankQuote(r.date);
+      const rate=quote&&quote.rates[a.currency]/quote.rates[leg.currency];
+      const available=Number.isFinite(rate)&&rate>0;
+      a.missing.push({kind:leg.kind,key,id:r.id,role:leg.role,date:r.date,description:r.description||r.reference||r.name,
+        from:leg.currency,rate:available?rate:null,estimate:available?cents(leg.amount*rate):null,
+        source:available?'Provisional · '+(quote.rates.provider||'currency-api')+' quote dated '+quote.day:null});
+    }
     else {
       a.nativeBalance+=native;a.nativeEffects[leg.kind]+=native;
       if (r.accountFx?.[leg.role]?.source) a.confirmed.push({source:r.accountFx[leg.role].source,rate:r.accountFx[leg.role].unitsPerSource,from:leg.currency,key,id:r.id,role:leg.role,date:r.date,description:r.description||r.reference||r.name});
     }
   });
-  for (const a of rows) a.nativeBalance=a.missing.length?null:cents(a.nativeBalance);
+  for(const a of rows){
+    if(a.missing.length&&a.missing.every(m=>Number.isFinite(m.estimate)))
+      a.estimatedBalance=cents(a.nativeBalance+a.missing.reduce((sum,m)=>sum+m.estimate,0));
+    a.nativeBalance=a.missing.length?null:cents(a.nativeBalance);
+  }
   return rows;
 }
 function nativeBalanceLabel(a) {
+  if(Number.isFinite(a.estimatedBalance))return money(a.estimatedBalance,a.currency)+' '+a.currency+' (provisional)';
   return a.nativeBalance===null?'Awaiting dated rate ('+a.currency+')':money(a.nativeBalance,a.currency)+' '+a.currency;
 }
 function accountInUse(p,id) {
@@ -893,7 +921,12 @@ function renderGoalDebtOptions(){const p=currentProfile();const goalOpts='<optio
 function saveAccount(e){e.preventDefault();const rate=parseNum($("accountRate").value)||1;const opening=convert($("accountOpening").value,rate);const item={id:$("accountId").value||makeId(),name:$("accountName").value.trim(),type:$("accountType").value,opening:parseNum($("accountOpening").value),currency:$("accountCurrency").value,rateToMain:rate,openingMain:opening,openingDate:$("accountOpeningDate").value,status:$("accountStatus").value,note:$("accountNote").value.trim(),updatedAt:nowIso()};if(recordSave("accounts",item,"accountId")!==false)clearAccountForm()}
 function clearAccountForm(){["accountId","accountName","accountOpening","accountOpeningDate","accountNote"].forEach(id=>$(id)&&($(id).value=""));if($("accountRate"))$("accountRate").value=1;if($("accountStatus"))$("accountStatus").value="active";renderAccountOptions()}
 function editAccount(id){const x=(currentProfile().accounts||[]).find(a=>a.id===id);if(!x)return;Object.entries({accountId:x.id,accountName:x.name,accountType:x.type,accountOpening:x.opening,accountOpeningDate:x.openingDate,accountCurrency:x.currency,accountRate:x.rateToMain,accountStatus:x.status,accountNote:x.note}).forEach(([k,v])=>$(k).value=v??"");showTab("accounts")}
-function nativeMovement(a,kind){return a.missing.some(m=>m.kind===kind)?"Awaiting rate":money(cents(a.nativeEffects[kind]),a.currency);}
+function nativeMovement(a,kind){
+  const pending=a.missing.filter(m=>m.kind===kind);
+  if(pending.some(m=>!Number.isFinite(m.estimate)))return 'Awaiting rate';
+  const value=cents(a.nativeEffects[kind]+pending.reduce((sum,m)=>sum+m.estimate,0));
+  return money(value,a.currency)+(pending.length?' (provisional)':'');
+}
 function renderAccounts(){if(!$("accountsTable"))return;const rows=accountBalances();const total=rows.filter(x=>x.status!=="inactive").reduce((a,b)=>a+parseNum(b.balance),0);if($("accountsSummary"))$("accountsSummary").innerHTML=[["Combined balance in "+currentProfile().mainCurrency,money(total)],["Active Accounts",rows.filter(x=>x.status!=="inactive").length],["Accounts Registered",rows.length]].map(c=>`<div class="metric-card"><p>${c[0]}</p><h3>${c[1]}</h3></div>`).join("");$("accountsTable").innerHTML=rows.map(x=>`<tr><td>${escapeHtml(x.name)}</td><td><strong>${escapeHtml(nativeBalanceLabel(x))}</strong></td><td>${escapeHtml(x.type)}</td><td>${money(x.opening,x.currency)}</td><td>${nativeMovement(x,'tx')}</td><td>${nativeMovement(x,'transfer')}</td><td>${nativeMovement(x,'loan')}</td><td><span class="pill ${x.status==='active'?'good':'zero'}">${escapeHtml(x.status)}</span></td><td>${escapeHtml(x.note)}</td><td><button onclick="editAccount('${x.id}')">Edit</button> <button class="danger-btn" onclick="removeRecord('accounts','${x.id}')">Delete</button></td></tr>`).join("")||'<tr><td colspan="10">No accounts registered yet.</td></tr>';
   const box=$('bankReconciliation');box.replaceChildren();
   queueBankReconciliation();
@@ -1308,7 +1341,7 @@ window.BudgetFX = (() => {
         try{localStorage.setItem(CACHE_KEY,JSON.stringify(cache));}catch{}
         const day=new Date(cache.time_last_update_unix*1000).toISOString().slice(0,10);
         if(!cachedBankRates(day))rememberBankRates(day,cache.rates,cache.provider||'ExchangeRate-API');
-        retryAfter.delete(day);queueBankReconciliation();
+        retryAfter.delete(day);if(currentProfile())renderAccounts();queueBankReconciliation();
       }catch{failed=true;}
       finally{inFlight=null;paintAll();if(currentProfile())renderFinanceFixtures();}
       return usable();
