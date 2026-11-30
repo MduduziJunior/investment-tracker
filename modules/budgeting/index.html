@@ -270,7 +270,7 @@
   <div class="card"><h2>Personal Cash Flow</h2><p class="muted">Cash flow separates money coming in, money going out, savings/investments, and debt payments. Planned, receivable, and payable items are shown separately so they do not distort actual cash.</p><div id="cashFlowSummary" class="grid"></div><div class="table-wrap"><table><thead><tr><th>Month</th><th>Receipts and collections</th><th>Money borrowed</th><th>Money lent</th><th>Cash expenses</th><th>Savings</th><th>Investments</th><th>Debt Payments</th><th>Net Cash Movement</th><th>Expected / Pending</th></tr></thead><tbody id="cashFlowTable"></tbody></table></div></div>
 </section>
 
-<section id="settings" class="section"><div class="card"><h2>Import an existing budget</h2><p>Select a profile from this browser or from a JSON backup. Review the destination account before importing.</p><button onclick="readLegacy()">Find browser profiles</button><div id="legacyChoices"></div></div><div class="card"><h2>Automatic Exchange Rates</h2><p id="fxStatus" class="muted" role="status">Loading exchange rates…</p><p class="small">Daily reference rates for TWD, USD and SZL. Saved entries keep their recorded rates. When offline, dated cached rates can be used for up to seven days. Backdated new entries use the latest available rate, not a historical lookup.</p><a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer">Rates By Exchange Rate API</a></div><div class="card"><h2>Budget Settings</h2><form class="form-grid" onsubmit="saveSettings(event)"><div><label>Main Currency</label><select id="settingCurrency"><option value="TWD">NTD / TWD</option><option value="USD">USD</option><option value="SZL">E / SZL</option></select></div><div><label>Monthly Income Target</label><input id="settingIncomeTarget" type="number" min="0" step="0.01" /></div><div><label>Monthly Saving Target</label><input id="settingSavingTarget" type="number" min="0" step="0.01" /></div><div><label>Emergency Fund Target</label><input id="settingEmergencyTarget" type="number" min="0" step="0.01" /></div><div class="full"><button type="submit">Save Settings</button></div></form></div><div class="card"><h2>Backup & Local Storage</h2><p class="muted">Budget records are saved locally; the exchange-rate service receives currency requests only. This app stores your records, including small optional receipt attachments, in this browser only. Closing the tab does not erase saved records, but clearing site data, using private mode, changing the file origin, or reaching your browser storage limit may. Keep full JSON backups outside your browser.</p><div id="settingsStorageHealth" class="alert"></div><div class="small-actions"><button type="button" class="secondary-btn" onclick="runLocalStorageCheck()">Check Storage</button><button onclick="exportJson()">Export Full Backup</button><button class="secondary-btn" onclick="exportCsv()">Export Transactions CSV</button><button class="danger-btn" onclick="confirmReset()">Reset Local Data</button></div></div></section>
+<section id="settings" class="section"><div class="card"><h2>Import an existing budget</h2><p>Select a profile from this browser or from a JSON backup. Review the destination account before importing.</p><button onclick="readLegacy()">Find browser profiles</button><div id="legacyChoices"></div></div><div class="card"><h2>Automatic Exchange Rates</h2><p id="fxStatus" class="muted" role="status">Loading exchange rates…</p><p class="small">Daily reference rates for TWD, USD and SZL. Nedbank and other foreign-currency accounts reconcile automatically using dated quotes. Saved entries keep their recorded rates. When offline, dated cached rates can be used for up to seven days. Backdated transactions and transfers use a reference rate for their posting date.</p><a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer">Rates By Exchange Rate API</a></div><div class="card"><h2>Budget Settings</h2><form class="form-grid" onsubmit="saveSettings(event)"><div><label>Main Currency</label><select id="settingCurrency"><option value="TWD">NTD / TWD</option><option value="USD">USD</option><option value="SZL">E / SZL</option></select></div><div><label>Monthly Income Target</label><input id="settingIncomeTarget" type="number" min="0" step="0.01" /></div><div><label>Monthly Saving Target</label><input id="settingSavingTarget" type="number" min="0" step="0.01" /></div><div><label>Emergency Fund Target</label><input id="settingEmergencyTarget" type="number" min="0" step="0.01" /></div><div class="full"><button type="submit">Save Settings</button></div></form></div><div class="card"><h2>Backup & Local Storage</h2><p class="muted">Budget records are saved locally; the exchange-rate service receives currency requests only. This app stores your records, including small optional receipt attachments, in this browser only. Closing the tab does not erase saved records, but clearing site data, using private mode, changing the file origin, or reaching your browser storage limit may. Keep full JSON backups outside your browser.</p><div id="settingsStorageHealth" class="alert"></div><div class="small-actions"><button type="button" class="secondary-btn" onclick="runLocalStorageCheck()">Check Storage</button><button onclick="exportJson()">Export Full Backup</button><button class="secondary-btn" onclick="exportCsv()">Export Transactions CSV</button><button class="danger-btn" onclick="confirmReset()">Reset Local Data</button></div></div></section>
 </main>
 </div>
 
@@ -545,39 +545,79 @@ let reconciliationQueued=false, reconciliationRunning=false;
 function validBankRates(r){
   return r && r.USD===1 && ['TWD','SZL'].every(k=>Number.isFinite(r[k])&&r[k]>0);
 }
+const bankRateRequests=new Map();
+function rememberBankRates(date,rates,provider){
+  const saved={USD:1,TWD:rates.TWD,SZL:rates.SZL,provider};
+  bankRateCache.set(date,saved);
+  retryAfter.delete(date);
+  try{localStorage.setItem('aurum:daily-usd:v1:'+date,JSON.stringify(saved));}catch{}
+  return saved;
+}
 function cachedBankRates(date){
   if(!validDate(date))return null;
   if(bankRateCache.has(date))return bankRateCache.get(date);
   try{
-    const r=JSON.parse(localStorage.getItem('aurum:daily-usd:v1:'+date));
-    if(validBankRates(r)){bankRateCache.set(date,r);return r;}
+    const saved=JSON.parse(localStorage.getItem('aurum:daily-usd:v1:'+date));
+    if(validBankRates(saved)){bankRateCache.set(date,saved);return saved;}
+    const live=JSON.parse(localStorage.getItem('pilotprofit_fx_usd_v1'));
+    if(live?.result==='success'&&live.base_code==='USD'&&validBankRates(live.rates)&&
+       Number.isFinite(live.time_last_update_unix)&&live.time_last_update_unix*1000<=Date.now()&&
+       new Date(live.time_last_update_unix*1000).toISOString().slice(0,10)===date)
+      return rememberBankRates(date,live.rates,live.provider||'ExchangeRate-API');
   }catch{}
+  return null;
+}
+async function publicRateJson(url){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),6500);
+  try{
+    const response=await fetch(url,{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'});
+    return response.ok?await response.json():null;
+  }catch{return null;}finally{clearTimeout(timer);}
+}
+async function dailyReference(date){
+  const version=date||'latest',path='/v1/currencies/usd.min.json';
+  const frankfurter='https://api.frankfurter.dev/v2/rates?base=USD&quotes=TWD,SZL'+(date?'&date='+date:'');
+  const sources=[
+    ['currency-api','https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@'+version+path],
+    ['Frankfurter',frankfurter],
+    ['currency-api','https://'+version+'.currency-api.pages.dev'+path]
+  ];
+  for(const [provider,url] of sources){
+    const data=await publicRateJson(url);
+    let day,rates;
+    if(provider==='Frankfurter'){
+      if(!Array.isArray(data))continue;
+      const twd=data.find(row=>row?.base==='USD'&&row.quote==='TWD');
+      const szl=data.find(row=>row?.base==='USD'&&row.quote==='SZL');
+      if(!twd||!szl||twd.date!==szl.date)continue;
+      day=twd.date;rates={USD:1,TWD:twd.rate,SZL:szl.rate};
+    }else{
+      day=data?.date;rates={USD:data?.usd?.usd??1,TWD:data?.usd?.twd,SZL:data?.usd?.szl};
+    }
+    if(validDate(day)&&day<=today()&&(!date||date===day)&&validBankRates(rates)&&
+       (date||Date.now()-Date.parse(day+'T00:00:00Z')<=7*86400000))
+      return {day,rates,provider};
+  }
   return null;
 }
 async function fetchBankRates(date){
   if(!validDate(date)||date>today())return null;
   const cached=cachedBankRates(date);if(cached)return cached;
-  const path='/v1/currencies/usd.min.json';
-  for(const base of ['https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@'+date,'https://'+date+'.currency-api.pages.dev']){
-    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),6500);
-    try{
-      const response=await fetch(base+path,{credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
-      if(!response.ok)continue;
-      const data=await response.json(),r={USD:data.usd?.usd,TWD:data.usd?.twd,SZL:data.usd?.szl};
-      if(data.date!==date||!validBankRates(r))continue;
-      bankRateCache.set(date,r);
-      try{localStorage.setItem('aurum:daily-usd:v1:'+date,JSON.stringify(r));}catch{}
-      return r;
-    }catch{}finally{clearTimeout(timer);}
-  }
-  retryAfter.set(date,Date.now()+300000);
-  return null;
+  if(retryAfter.get(date)>Date.now())return null;
+  if(bankRateRequests.has(date))return bankRateRequests.get(date);
+  const request=dailyReference(date).then(quote=>{
+    if(quote)return rememberBankRates(date,quote.rates,quote.provider);
+    const concurrent=cachedBankRates(date);if(concurrent)return concurrent;
+    retryAfter.set(date,Date.now()+300000);return null;
+  }).finally(()=>bankRateRequests.delete(date));
+  bankRateRequests.set(date,request);
+  return request;
 }
 function historicBankFx(date,a,leg){
   const rates=cachedBankRates(date);
   if(!rates||!rates[a.currency]||!rates[leg.currency])return null;
   return {accountId:a.id,from:leg.currency,to:a.currency,unitsPerSource:rates[a.currency]/rates[leg.currency],
-    date,source:'Daily reference · currency-api'};
+    date,source:'Daily reference · '+(rates.provider||'currency-api')};
 }
 function budgetWritable(p,owner){
   return !!p&&currentProfile()===p&&owner&&budgetUser?.id===owner&&window.AurumCloud?.auth.getUser()?.id===owner&&
@@ -590,21 +630,23 @@ function queueBankReconciliation(){
 }
 async function reconcileBankHistory(){
   const p=currentProfile(),owner=budgetUser?.id;
-  if(reconciliationRunning||!budgetWritable(p,owner))return;
+  if(reconciliationRunning||!p||!owner||leaving||busyLoading||window.AurumCloud?.auth.getUser()?.id!==owner)return;
+  const writable=budgetWritable(p,owner);
   reconciliationRunning=true;
   try{
     const accounts=new Map(p.accounts.map(a=>[a.id,a])),dates=new Set();
     const missing=(row,leg)=>{const a=accounts.get(leg.accountId);return a&&bankAmount(p,a,leg,row.accountFx?.[leg.role])===null;};
     eachBankLeg(p,(row,key,leg)=>{
-      if(missing(row,leg)&&validDate(row.date)&&row.date<=today()&&!(retryAfter.get(row.date)>Date.now()))dates.add(row.date);
+      if(missing(row,leg)&&(writable||!cachedBankRates(row.date))&&validDate(row.date)&&row.date<=today()&&!(retryAfter.get(row.date)>Date.now()))dates.add(row.date);
     });
     if(!dates.size)return;
     // Recheck live rows after each network batch so edits, deletions and manual confirmations win.
     const days=[...dates];
     for(let i=0;i<days.length;i+=4){
-      if(!budgetWritable(p,owner))return;
+      if(currentProfile()!==p||budgetUser?.id!==owner||window.AurumCloud?.auth.getUser()?.id!==owner||busyLoading||leaving)return;
       await Promise.all(days.slice(i,i+4).map(fetchBankRates));
-      if(!budgetWritable(p,owner))return;
+      if(currentProfile()!==p||budgetUser?.id!==owner||window.AurumCloud?.auth.getUser()?.id!==owner||busyLoading||leaving)return;
+      if(!writable||!budgetWritable(p,owner)){renderAccounts();continue;}
       const draft=readDraft();
       if(draft&&draft.updatedAt!==store.updatedAt)return;
       const liveAccounts=new Map(p.accounts.map(a=>[a.id,a]));
@@ -615,7 +657,7 @@ async function reconcileBankHistory(){
         const fx=historicBankFx(r.date,a,leg);
         if(fx){r.accountFx={...r.accountFx,[leg.role]:fx};r.updatedAt=nowIso();changed=true;}
       });
-      if(changed)markLocalSave();
+      if(changed)markLocalSave();else renderAccounts();
     }
   }finally{reconciliationRunning=false;}
 }
@@ -643,7 +685,8 @@ function bookAccountRates(collection, row, previous) {
       continue;
     }
     if(!validDate(row.date))return 'Select a transaction date for the account conversion.';
-    const historic=historicBankFx(row.date,a,leg);
+    const historic=historicBankFx(row.date,a,leg)||
+      (!previous&&row.date===today()?window.BudgetFX?.atBooking(row.date,a,leg):null);
     if(historic)snapshots[leg.role]=historic;
     // If the exact day's publication is unavailable, retain the original entry and reconcile on load or reconnect.
   }
@@ -661,7 +704,7 @@ function accountBalances() {
     if (!a) return;
     a.balance+=leg.main;
     a[leg.kind+'Effect']+=leg.main;
-    const native=bankAmount(p,a,leg,r.accountFx?.[leg.role]);
+    const native=bankAmount(p,a,leg,r.accountFx?.[leg.role]||historicBankFx(r.date,a,leg));
     if (native===null) a.missing.push({kind:leg.kind,key,id:r.id,role:leg.role,date:r.date,description:r.description||r.reference||r.name});
     else {
       a.nativeBalance+=native;a.nativeEffects[leg.kind]+=native;
@@ -853,7 +896,10 @@ function editAccount(id){const x=(currentProfile().accounts||[]).find(a=>a.id===
 function nativeMovement(a,kind){return a.missing.some(m=>m.kind===kind)?"Awaiting rate":money(cents(a.nativeEffects[kind]),a.currency);}
 function renderAccounts(){if(!$("accountsTable"))return;const rows=accountBalances();const total=rows.filter(x=>x.status!=="inactive").reduce((a,b)=>a+parseNum(b.balance),0);if($("accountsSummary"))$("accountsSummary").innerHTML=[["Combined balance in "+currentProfile().mainCurrency,money(total)],["Active Accounts",rows.filter(x=>x.status!=="inactive").length],["Accounts Registered",rows.length]].map(c=>`<div class="metric-card"><p>${c[0]}</p><h3>${c[1]}</h3></div>`).join("");$("accountsTable").innerHTML=rows.map(x=>`<tr><td>${escapeHtml(x.name)}</td><td><strong>${escapeHtml(nativeBalanceLabel(x))}</strong></td><td>${escapeHtml(x.type)}</td><td>${money(x.opening,x.currency)}</td><td>${nativeMovement(x,'tx')}</td><td>${nativeMovement(x,'transfer')}</td><td>${nativeMovement(x,'loan')}</td><td><span class="pill ${x.status==='active'?'good':'zero'}">${escapeHtml(x.status)}</span></td><td>${escapeHtml(x.note)}</td><td><button onclick="editAccount('${x.id}')">Edit</button> <button class="danger-btn" onclick="removeRecord('accounts','${x.id}')">Delete</button></td></tr>`).join("")||'<tr><td colspan="10">No accounts registered yet.</td></tr>';
   const box=$('bankReconciliation');box.replaceChildren();
-  if(rows.some(a=>a.missing.length)){queueBankReconciliation();box.append(button('Retry dated exchange rates',()=>{retryAfter.clear();queueBankReconciliation();}));}
+  queueBankReconciliation();
+  if(rows.some(a=>a.missing.length))box.append(button('Retry dated exchange rates',()=>{
+    retryAfter.clear();window.BudgetFX.refresh(true);queueBankReconciliation();
+  }));
   for(const a of rows)for(const miss of [...a.missing,...a.confirmed]){
     const line=document.createElement('p');
     line.textContent=[a.name,miss.date,miss.description||miss.key,miss.source||(retryAfter.get(miss.date)>Date.now()?'Dated rate unavailable':'Awaiting dated rate'),miss.rate?'1 '+miss.from+' = '+Number(miss.rate.toPrecision(7))+' '+a.currency:''].filter(Boolean).join(' · ')+' ';
@@ -1198,14 +1244,24 @@ window.BudgetFX = (() => {
     return positive(rate)?rate:null;
   }
   function stamp(){return cache?new Date(cache.time_last_update_unix*1000).toLocaleString():'';}
+  function bookingDate(prefix){
+    return ['transaction','transfer'].includes(prefix)?el(prefix+'Date')?.value||'':'';
+  }
   function context(prefix){
     const p=currentProfile(), from=el(prefix+'Currency')?.value, to=p?.mainCurrency||'TWD';
     const id=el(prefix+'Id')?.value;
     const record=(p?.[fields[prefix][0]]||[]).find(x=>x.id===id);
-    if(record&&record.currency===from&&(!record.baseCurrency||record.baseCurrency===to)&&positive(Number(record.rateToMain))){
+    const day=bookingDate(prefix);
+    const sameDay=!day||day===(prefix==='account'?record?.openingDate:record?.date);
+    if(record&&sameDay&&record.currency===from&&(!record.baseCurrency||record.baseCurrency===to)&&positive(Number(record.rateToMain))){
       return {rate:Number(record.rateToMain),from,to,source:'recorded',asOf:record.fxAsOf||null};
     }
-    return {rate:quote(from,to),from,to,source:from===to?'same currency':'ExchangeRate-API',asOf:from===to?null:(usable()?new Date(cache.time_last_update_unix*1000).toISOString():null)};
+    if(from!==to&&validDate(day)&&day<today()){
+      const rates=cachedBankRates(day);
+      return {rate:rates?.[to]>0&&rates?.[from]>0?rates[to]/rates[from]:null,
+        from,to,day,source:rates?.provider||'Daily reference',asOf:day};
+    }
+    return {rate:quote(from,to),from,to,source:from===to?'same currency':cache?.provider||'ExchangeRate-API',asOf:from===to?null:(usable()?new Date(cache.time_last_update_unix*1000).toISOString():null)};
   }
   function paint(prefix){
     const input=el(prefix+'Rate'); if(!input)return null;
@@ -1215,6 +1271,7 @@ window.BudgetFX = (() => {
     input.setAttribute('aria-label','Automatic exchange rate to '+c.to);
     if(note){
       note.textContent=c.source==='recorded'?`Recorded rate: 1 ${c.from} = ${c.rate} ${c.to}. Kept for this saved entry.`:
+        c.day?(c.rate===null?'Waiting for the daily rate for '+c.day:'1 '+c.from+' = '+Number(c.rate.toPrecision(8))+' '+c.to+' · '+c.source+' · '+c.day):
         c.from===c.to?`1 ${c.from} = 1 ${c.to}`:
         c.rate!==null?`1 ${c.from} = ${Number(c.rate.toPrecision(8))} ${c.to} · ${failed||due()?'Cached rate':'Reference rate'} as of ${stamp()}`:
         inFlight?'Fetching exchange rate…':'Rate unavailable. Connect to the internet before saving this currency.';
@@ -1231,29 +1288,43 @@ window.BudgetFX = (() => {
     const status=el('fxStatus');
     if(status)status.textContent=inFlight?'Updating exchange rates…':usable()?`${failed||due()?'Using cached rates':'Rates ready'} · as of ${stamp()}`:'Exchange rates unavailable. Same-currency entries still work.';
   }
-  function refresh(){
+  function refresh(force=false){
     if(inFlight)return inFlight;
-    if(!due()||Date.now()-lastAttempt<60000){paintAll();return Promise.resolve(usable());}
+    if(!force&&(!due()||Date.now()-lastAttempt<60000)){paintAll();return Promise.resolve(usable());}
     lastAttempt=Date.now();
     inFlight=(async()=>{
-      const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12000);
       try{
-        const response=await fetch('https://open.er-api.com/v6/latest/USD',{signal:controller.signal,credentials:'omit'});
-        if(!response.ok)throw new Error('Rate service unavailable');
-        const data=await response.json();
-        if(!valid(data)||Date.now()-data.time_last_update_unix*1000>MAX_AGE)throw new Error('Invalid or expired rates');
-        cache=data;failed=false;
-        try{localStorage.setItem(CACHE_KEY,JSON.stringify(data));}catch(e){}
-      }catch(e){failed=true;}
-      finally{clearTimeout(timer);inFlight=null;paintAll();if(currentProfile())renderFinanceFixtures();}
+        let data=await publicRateJson('https://open.er-api.com/v6/latest/USD');
+        if(!valid(data)||Date.now()-data.time_last_update_unix*1000>DAY*1.5){
+          const alt=await dailyReference(null);
+          const stamp=alt?Date.parse(alt.day+'T00:00:00Z')/1000:0;
+          if(alt&&(!valid(data)||stamp>=data.time_last_update_unix))
+            data={result:'success',base_code:'USD',rates:alt.rates,provider:alt.provider,
+              time_last_update_unix:stamp,time_next_update_unix:stamp+86400};
+        }
+        if(!valid(data)||Date.now()-data.time_last_update_unix*1000>MAX_AGE)throw Error('Rates unavailable');
+        if(!usable()||data.time_last_update_unix>=cache.time_last_update_unix)cache=data;
+        failed=false;
+        try{localStorage.setItem(CACHE_KEY,JSON.stringify(cache));}catch{}
+        const day=new Date(cache.time_last_update_unix*1000).toISOString().slice(0,10);
+        if(!cachedBankRates(day))rememberBankRates(day,cache.rates,cache.provider||'ExchangeRate-API');
+        retryAfter.delete(day);queueBankReconciliation();
+      }catch{failed=true;}
+      finally{inFlight=null;paintAll();if(currentProfile())renderFinanceFixtures();}
       return usable();
     })();
     paintAll();return inFlight;
   }
+  async function refreshField(prefix){
+    const c=context(prefix);
+    if(c.day&&c.rate===null){
+      await fetchBankRates(c.day);paint(prefix);
+    }else await refresh();
+  }
   function prepare(prefix){
     const c=paint(prefix);
     if(c&&positive(c.rate))return true;
-    refresh();alert('An exchange rate is not available yet. Connect to the internet and try again. No entry has been saved.');return false;
+    refreshField(prefix);alert('An exchange rate is not available yet. Connect to the internet and try again. No entry has been saved.');return false;
   }
   function meta(prefix){const c=context(prefix);return {baseCurrency:c.to,fxSource:c.source,fxAsOf:c.asOf};}
   function initialize(){
@@ -1261,7 +1332,9 @@ window.BudgetFX = (() => {
       const input=el(prefix+'Rate'),currency=el(prefix+'Currency');if(!input||!currency)return;
       const label=input.parentElement.querySelector('label');if(label)label.textContent='Exchange Rate · Automatic';
       const note=document.createElement('p');note.id=prefix+'FxNote';note.className='small';note.setAttribute('aria-live','polite');input.after(note);
-      currency.addEventListener('change',()=>{paint(prefix);refresh();});
+      const update=()=>{paint(prefix);refreshField(prefix);};
+      currency.addEventListener('change',update);
+      if(['transaction','transfer'].includes(prefix))el(prefix+'Date')?.addEventListener('change',update);
       for(const name of config.slice(2)){
         const original=window[name];if(typeof original==='function')window[name]=function(){const result=original.apply(this,arguments);paint(prefix);return result;};
       }
@@ -1276,7 +1349,7 @@ window.BudgetFX = (() => {
         event.preventDefault();event.stopImmediatePropagation();
         if(form.dataset.fxWaiting==='1')return;
         form.dataset.fxWaiting='1';
-        try{await refresh();if(positive(paint(prefix)?.rate)){form.requestSubmit();}else{prepare(prefix);}}
+        try{await refreshField(prefix);if(positive(paint(prefix)?.rate)){form.requestSubmit();}else{prepare(prefix);}}
         finally{delete form.dataset.fxWaiting;}
       },true);
     });
@@ -1303,7 +1376,13 @@ window.BudgetFX = (() => {
   window.addEventListener('online',()=>{lastAttempt=0;refresh();});
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refresh();});
   window.setInterval(()=>{if(document.visibilityState==='visible')refresh();},3600000);
-  return {quote,refresh,prepare,paintAll};
+  function atBooking(date,account,leg){
+    const unitsPerSource=quote(leg.currency,account.currency);
+    if(date!==today()||!unitsPerSource||!usable()||due())return null;
+    return {accountId:account.id,from:leg.currency,to:account.currency,date,unitsPerSource,
+      source:(cache.provider||'ExchangeRate-API')+' · available at booking · quote '+stamp()};
+  }
+  return {quote,refresh,prepare,paintAll,atBooking};
 })();
 
 </script>
