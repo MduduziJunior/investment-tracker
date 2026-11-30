@@ -489,7 +489,7 @@ function renderAssetProjectSections(){const p=currentProfile();if(!p)return;cons
 function saveNetWorthItem(e){e.preventDefault();const val=convert($("netWorthValue").value,$("netWorthRate").value);const item={id:$("netWorthId").value||makeId(),date:$("netWorthDate").value,type:$("netWorthType").value,name:$("netWorthName").value.trim(),category:$("netWorthCategory").value.trim(),value:parseNum($("netWorthValue").value),currency:$("netWorthCurrency").value,rateToMain:parseNum($("netWorthRate").value),mainValue:val,note:$("netWorthNote").value.trim(),updatedAt:nowIso()};recordSave("netWorthItems",item,"netWorthId");clearNetWorthForm()}
 function clearNetWorthForm(){["netWorthId","netWorthName","netWorthCategory","netWorthValue","netWorthNote"].forEach(id=>$(id)&&($(id).value=""));if($("netWorthRate"))$("netWorthRate").value=1;setDefaultDates()}
 function editNetWorthItem(id){const x=currentProfile().netWorthItems.find(r=>r.id===id);if(!x)return;Object.entries({netWorthId:x.id,netWorthDate:x.date,netWorthType:x.type,netWorthName:x.name,netWorthCategory:x.category,netWorthValue:x.value,netWorthCurrency:x.currency,netWorthRate:x.rateToMain,netWorthNote:x.note}).forEach(([k,v])=>$(k).value=v??"");showTab("statements")}
-function renderNetWorthFixture(){const p=currentProfile();if(!p)return;const f=financeSummary();if($("netWorthSummary"))$("netWorthSummary").innerHTML=[["Assets",money(f.totalAssets)],["Liabilities",money(f.totalLiabilities)],["Net Worth",money(f.netWorth)]].map(c=>`<div class="metric-card"><p>${c[0]}</p><h3>${c[1]}</h3></div>`).join("");if($("netWorthTable"))$("netWorthTable").innerHTML=(p.netWorthItems||[]).map(x=>`<tr><td>${escapeHtml(x.date)}</td><td><span class="pill ${x.type==='asset'?'good':'warn'}">${escapeHtml(x.type)}</span></td><td>${escapeHtml(x.name)}</td><td>${escapeHtml(x.category)}</td><td>${money(x.mainValue)}</td><td>${escapeHtml(x.note)}</td><td><button onclick="editNetWorthItem('${x.id}')">Edit</button> <button class="danger-btn" onclick="removeRecord('netWorthItems','${x.id}')">Delete</button></td></tr>`).join("")||'<tr><td colspan="7">No net-worth items recorded yet.</td></tr>'}
+function renderNetWorthFixture(){const p=currentProfile();if(!p)return;const f=financeSummary();if($("netWorthSummary"))$("netWorthSummary").innerHTML=[["Assets"+(f.valuationStatus||""),money(f.totalAssets)],["Liabilities",money(f.totalLiabilities)],["Net Worth"+(f.valuationStatus||""),money(f.netWorth)]].map(c=>`<div class="metric-card"><p>${c[0]}</p><h3>${c[1]}</h3></div>`).join("");if($("netWorthTable"))$("netWorthTable").innerHTML=(p.netWorthItems||[]).map(x=>`<tr><td>${escapeHtml(x.date)}</td><td><span class="pill ${x.type==='asset'?'good':'warn'}">${escapeHtml(x.type)}</span></td><td>${escapeHtml(x.name)}</td><td>${escapeHtml(x.category)}</td><td>${money(x.mainValue)}</td><td>${escapeHtml(x.note)}</td><td><button onclick="editNetWorthItem('${x.id}')">Edit</button> <button class="danger-btn" onclick="removeRecord('netWorthItems','${x.id}')">Delete</button></td></tr>`).join("")||'<tr><td colspan="7">No net-worth items recorded yet.</td></tr>'}
 function allMonths(){const p=currentProfile();if(!p)return[];const months=new Set();[...(p.transactions||[]),...(p.tradeReceivables||[]),...(p.budgets||[]),...(p.projects||[])].forEach(x=>{if(x.month)months.add(x.month)});return Array.from(months).sort()}
 function monthFinance(month){const p=currentProfile();const tx=(p.transactions||[]).filter(x=>x.month===month);const rec=(p.tradeReceivables||[]).filter(x=>x.month===month);const budgets=(p.budgets||[]).filter(x=>x.month===month);const sum=arr=>arr.reduce((a,b)=>a+parseNum(b.mainAmount),0);const paidIncome=sum(tx.filter(x=>x.type==="income"&&x.status==="paid"));const income=sum(tx.filter(x=>x.type==="income"&&!x.receivableId&&x.status!=="planned"));const expenses=sum(tx.filter(x=>x.type==="expense"&&x.expenseCategory!=="AP Payment"&&x.status!=="planned"))+transferFees(month);const paidExpenses=sum(tx.filter(x=>x.type==="expense"&&x.expenseCategory!=="AP Payment"&&x.status==="paid"))+transferFees(month);const savings=sum(tx.filter(x=>x.type==="savings"&&x.status!=="planned"));const investments=sum(tx.filter(x=>x.type==="investment"&&x.status!=="planned"))+funds(p).filter(r=>r.date.slice(0,7)===month).reduce((n,r)=>n+signedPrincipal(r),0);const debtPayments=sum(tx.filter(x=>(x.type==="debt"||(x.type==="expense"&&x.expenseCategory==="AP Payment"))&&x.status!=="planned"));const ar=sum(tx.filter(x=>x.status==="receivable"||(x.type==="income"&&x.status==="pending")))+rec.filter(x=>!["collected","written off"].includes(x.status)).reduce((a,b)=>a+tradeReceivableOutstanding(b),0);const ap=arapRows().filter(x=>x.arapType.startsWith("AP")&&x.month===month).reduce((a,b)=>a+parseNum(b.mainAmount),0);const budgetTotal=budgets.reduce((a,b)=>a+parseNum(b.mainAmount),0);const budgetUsage=budgetTotal?paidExpenses/budgetTotal*100:0;const netCash=monthlyCashFlowRows().find(r=>r.month===month)?.net||0;const cashRunway=paidExpenses?Math.max(netCash,0)/(paidExpenses/30):0;const savingsRate=income?((savings+investments)/income*100):0;const futureAllocationRate=income?((savings+investments+debtPayments)/income*100):0;const f=financeSummary();const liquid=Math.max(f.cash,0)+(f.goalsSaved||0)+ar;const shortObligations=ap+(f.debts||0);const liquidityRatio=shortObligations?liquid/shortObligations:liquid>0?99:0;const debtToAssets=f.totalAssets?((f.totalLiabilities||0)/f.totalAssets*100):0;const netWorth=f.netWorth||0;let score=0;score+=netCash>=0?18:0;score+=savingsRate>=20?18:savingsRate>=10?12:savingsRate>0?6:0;score+=liquidityRatio>=1.5?18:liquidityRatio>=1?12:liquidityRatio>0?6:0;score+=cashRunway>=30?16:cashRunway>=14?10:cashRunway>0?5:0;score+=budgetTotal?(budgetUsage<=90?15:budgetUsage<=100?10:4):8;score+=debtToAssets<=30?15:debtToAssets<=60?8:3;score=Math.min(100,Math.round(score));return{month,income,paidIncome,expenses,paidExpenses,savings,investments,debtPayments,ar,ap,budgetTotal,budgetUsage,netCash,cashRunway,savingsRate,futureAllocationRate,liquidityRatio,debtToAssets,netWorth,score}}
 function monthlyReviewRows(){return allMonths().map(monthFinance)}
@@ -709,15 +709,15 @@ function bookAccountRates(collection, row, previous) {
   row.accountFx=snapshots;
   return '';
 }
-function accountBalances() {
+function accountBalances(asOf) {
   const p=currentProfile();
   if (!p) return [];
-  const rows=p.accounts.map(a=>({...a, balance:parseNum(a.openingMain), nativeBalance:parseNum(a.opening ?? (a.rateToMain>0 ? a.openingMain/a.rateToMain : 0)),
+  const rows=p.accounts.map(a=>({...a, balance:parseNum(a.openingMain), nativeBalance:asOf&&a.openingDate>asOf?0:parseNum(a.opening ?? (a.rateToMain>0 ? a.openingMain/a.rateToMain : 0)),
     txEffect:0, transferEffect:0, loanEffect:0, nativeEffects:{tx:0,transfer:0,loan:0}, missing:[], confirmed:[]}));
   const byId = new Map(rows.map(a=>[a.id,a]));
   eachBankLeg(p,(r,key,leg)=>{
     const a=byId.get(leg.accountId);
-    if (!a) return;
+    if (!a||(asOf&&(!validDate(r.date)||r.date>asOf))) return;
     a.balance+=leg.main;
     a[leg.kind+'Effect']+=leg.main;
     const native=bankAmount(p,a,leg,r.accountFx?.[leg.role])??bankAmount(p,a,leg,historicBankFx(r.date,a,leg));
@@ -1548,6 +1548,17 @@ function cfdQuoteOn(p,settings,date){
   }catch{}
   return null;
 }
+function cfdClosingQuote(p,settings,date){
+  const exact=cfdQuoteOn(p,settings,date);
+  if(exact||date!==today())return exact;
+  for(let days=1;days<=7;days++){
+    const previous=previousRateDay(date,days);
+    const quote=cfdQuoteOn(p,settings,previous);
+    if(quote)return {...quote,source:'Provisional · '+quote.source,provisional:true};
+  }
+  queueStatementRate(previousRateDay(date,1));
+  return null;
+}
 function cfdConversionText(usd,q,total){
   const native=usd.toLocaleString(undefined,{maximumFractionDigits:8});
   const rate=q.rate.toLocaleString(undefined,{maximumFractionDigits:10});
@@ -1650,6 +1661,7 @@ function automaticPeriod(key, raw, p, from, to) {
     const value=settings.equity?.[date];
     return numeric(value)?convert(value,currency,date):null;
   }
+  const priorEtfPrices=[];
   let reserve=null, holdings=null, closingUsd=null, tradingComplete=true;
   if(key==='cfd'){
     const trades=cleanRows(raw.trades);
@@ -1741,6 +1753,20 @@ function automaticPeriod(key, raw, p, from, to) {
             (['online','manual'].includes(q.priceAuthority)||/manual|TWSE|TPEX|official daily close|market feed/i.test(q.source||''))&&!/execution|fallback/i.test(q.source||''))?.price;
         }
         if(!positive(price))price=need('price',day,ticker,ticker+' closing market price in TWD on '+day);
+        if(!positive(price)&&day===to&&to===today()){
+          const observations=[];
+          function collect(q,date){
+            if(!validDate(date)||date>=day||date<previousRateDay(day,7)||!positive(q?.price))return;
+            if(/execution|fallback/i.test(q.source||'')||
+              !(['online','manual'].includes(q.priceAuthority)||/TWSE|TPEX|official daily close|market feed|manual/i.test(q.source||'')))return;
+            observations.push({date,price:q.price});
+          }
+          for(const q of [raw.quotes?.[ticker],raw.manualQuotes?.[ticker]])collect(q,q?.marketDate||q?.updated?.slice(0,10));
+          for(const h of raw.priceHistory||[]){const q=h.prices?.[ticker];collect(q,q?.marketDate||h.date);}
+          for(const [date,prices] of Object.entries(settings.prices||{}))collect({price:prices[ticker],priceAuthority:'manual'},date);
+          const last=observations.sort((a,b)=>b.date.localeCompare(a.date))[0];
+          if(last){price=last.price;priorEtfPrices.push(ticker+' · '+money(price,'TWD')+' on '+last.date);}
+        }
         const amount=positive(price)?convert(qty*price,'TWD',day):null;
         value=value===null||amount===null?null:value+amount;
         for(const lot of live){
@@ -1836,7 +1862,8 @@ function automaticPeriod(key, raw, p, from, to) {
     ? 'USD cash translation · closing cash '+money(cashClose,base)+' less opening cash '+money(cashOpen,base)+
       ' less signed movements at booked rates '+money(cashMovementBase,base)
     : null;
-  return {conversion,fxDescription,tradingComplete,period:complete?period:null,value:period.closing,opening:period.opening,entries,fx:period.fx,unrealized:period.unrealized,
+  return {priorEtfPrices,reserveCash:round(reserve),holdingsValue:round(holdings),
+    savingsUnits:key==='cash_savings'&&closingCashKnown?end:null,cashOpen,cashMovementBase,openingMark,closingUsd,cashUsd:key==='cfd'&&closingCashKnown?end.USD:null,conversion,fxDescription,tradingComplete,period:complete?period:null,value:period.closing,opening:period.opening,entries,fx:period.fx,unrealized:period.unrealized,
     needs:[...needs.values()],messages:[...messages],delta:complete?cents(closing-opening-flows.deposits+flows.withdrawals-realized+fees-unrealized-fx):null};
 }
 
@@ -1922,7 +1949,7 @@ function projectPeriod(p,from,to){
     }
     if(issues.size){
       warnings.push(project.name+' · '+[...issues].join(' · '));
-      rows.push({name:project.name,unavailable:true});continue;
+      rows.push({name:project.name,unavailable:true,reason:[...issues].join(' · ')});continue;
     }
     known.add(project.projectId);total=cents(total+sum/100);
     rows.push({name:project.name,amount:sum/100,refs});
@@ -2000,9 +2027,63 @@ function inspectModule(key,p,from,to){
   if(!calculated)return published;
   if(!usdLedger&&published.period&&!calculated.period&&key!=='etf')return published;
   const reason=[...calculated.messages,...calculated.needs.map(r=>r.label)].join(' · ');
+  if(usdLedger&&!numeric(calculated.value)){
+    const cashOnly=!numeric(calculated.closingUsd);
+    const units=cashOnly?calculated.cashUsd:calculated.closingUsd;
+    const quote=numeric(units)?cfdClosingQuote(p,read.raw.statementSettings,to):null;
+    if(quote||numeric(units)&&units===0){
+      const value=cents(units*(quote?.rate||1));
+      const conversion=quote?cfdConversionText(units,quote,value):'US$ 0';
+      const a={...calculated};
+      if(quote?.provisional&&numeric(a.cashUsd)){
+        const translatedCash=a.cashUsd*quote.rate;
+        if(numeric(a.cashOpen)&&numeric(a.cashMovementBase)){
+          a.fx=cents(translatedCash-a.cashOpen-a.cashMovementBase);
+          a.fxDescription='Provisional closing cash translation · '+cfdConversionText(a.cashUsd,quote,translatedCash);
+        }
+        if(!cashOnly&&numeric(a.openingMark))
+          a.unrealized=cents((units-a.cashUsd)*quote.rate-a.openingMark);
+      }
+      return {...published,value,conversion,period:null,automatic:a,source:key,delta:null,
+        provisional:!!quote?.provisional,partialCash:cashOnly,balanceSource:cashOnly?'Broker cash only':'Dated CFD equity',
+        reason:[cashOnly?'Equity incomplete':null,quote?.provisional?'Closing exchange rate pending':null,reason].filter(Boolean).join(' · ')};
+    }
+  }
+  if(key==='etf'&&!numeric(calculated.value)&&!numeric(published.value)&&
+      (numeric(calculated.reserveCash)||numeric(calculated.holdingsValue))){
+    return {...published,automatic:calculated,period:null,delta:null,source:key,partialAssets:true,
+      value:cents((calculated.reserveCash??0)+(calculated.holdingsValue??0)),balanceSource:'Available ETF components',reason};
+  }
+  if(key==='cash_savings'&&!numeric(calculated.value)&&!numeric(published.value)&&calculated.savingsUnits&&to===today()){
+    const earlier=precedingBankQuote(to);
+    if(!earlier)queueStatementRate(previousRateDay(to,1));
+    else{
+      const lines=[];let sum=0;
+      for(const [currency,units] of Object.entries(calculated.savingsUnits)){
+        if(!units)continue;
+        const pair=settingsForSavings(currency);
+        if(!numeric(pair.rate)||pair.rate<=0)break;
+        sum+=units*pair.rate;
+        lines.push(money(units,currency)+' × '+Number(pair.rate.toPrecision(8))+' ('+pair.day+')');
+      }
+      if(lines.length===Object.values(calculated.savingsUnits).filter(n=>n!==0).length)
+        return {...published,automatic:calculated,period:null,delta:null,source:key,provisional:true,value:cents(sum),
+          conversion:lines.join(' + '),balanceSource:'Savings balances translated to '+p.mainCurrency,reason};
+      function settingsForSavings(currency){
+        const base=p.mainCurrency,quotes=read.raw.cashReport?.quotes?.[to];
+        const confirmed=p.statementObservations?.[JSON.stringify([key,'rate',to,currency+'/'+base])];
+        if(currency===base)return {rate:1,day:to};
+        if(positiveRate(quotes?.[base])&&positiveRate(quotes?.[currency]))return {rate:quotes[base]/quotes[currency],day:to};
+        if(positiveRate(confirmed))return {rate:confirmed,day:to};
+        return {rate:earlier.rates[base]/earlier.rates[currency],day:earlier.day};
+      }
+      function positiveRate(n){return numeric(n)&&n>0;}
+    }
+  }
   const useClosing=numeric(calculated.value);
   return {...published,period:calculated.period,automatic:calculated,delta:calculated.delta,
-    conversion:useClosing?calculated.conversion:published.conversion,
+    provisional:useClosing?!!calculated.priorEtfPrices.length:published.provisional,
+    conversion:useClosing?(calculated.priorEtfPrices.join(' · ')||calculated.conversion):published.conversion,
     value:useClosing?calculated.value:usdLedger&&!published.conversion?null:published.value,balanceSource:useClosing?'Dated ledger balance':key==='cfd'&&published.balanceSource==='Current module summary'?'Broker cash summary (open P/L unavailable)':published.balanceSource,
     reason:reason||'Incomplete dated valuation',source:key};
 }
@@ -2018,8 +2099,8 @@ function publishedPeriod(key,p,from,to){
     return {period,delta,value:period.closing,source:key};
   }
   const s=read?.summary, currency=s?.currency==='NTD'?'TWD':s?.currency;
-  const datedCfd=key==='cfd'&&currency==='USD'?cfdQuoteOn(p,read?.raw?.statementSettings,to):null;
-  const rate=key==='cfd'&&currency==='USD'?datedCfd?.rate:currency===p.mainCurrency?1:window.BudgetFX?.quote(currency,p.mainCurrency);
+  const datedCfd=key==='cfd'&&currency==='USD'&&numeric(s?.current_value)?cfdClosingQuote(p,read?.raw?.statementSettings,to):null;
+
   // A closing position belongs to the end date, even when a different start date was published.
   const closes=new Set((feed?.currency===p.mainCurrency&&Array.isArray(feed.periods)?feed.periods:[])
     .filter(r=>r?.to===to&&numeric(r.closing)).map(r=>cents(r.closing)));
@@ -2032,10 +2113,18 @@ function publishedPeriod(key,p,from,to){
   const lastQuote=summaryDay&&summaryDay<to&&numeric(s?.current_value)&&s?.valuationComplete!==false&&['TWD','USD','SZL'].includes(currency)?
     {date:summaryDay,amount:s.current_value,currency}:null;
   const onDay=summaryDay===to&&(key==='cfd'||to===today()&&recent);
-  if(key==='cfd'&&currency==='USD'&&onDay&&numeric(s?.current_value)&&!datedCfd)queueStatementRate(to);
+  if(key==='cfd'&&currency==='USD'&&onDay&&numeric(s?.current_value)&&(!datedCfd||datedCfd.provisional))queueStatementRate(to);
+  let rate=currency===p.mainCurrency?1:datedCfd?.rate,reference;
+  if(key!=='cfd'&&onDay&&currency!==p.mainCurrency&&['USD','SZL','TWD'].includes(currency)){
+    const exact=cachedBankRates(to);
+    if(!exact){queueStatementRate(to);reference=precedingBankQuote(to);}
+    const rates=exact||reference?.rates;
+    rate=rates?.[p.mainCurrency]/rates?.[currency];
+  }
   const value=onDay&&s?.valuationComplete!==false&&numeric(s?.current_value)&&rate>0?cents(s.current_value*rate):null;
-  const conversion=numeric(value)&&datedCfd?cfdConversionText(s.current_value,datedCfd,value):null;
-  return {value,conversion,
+  const conversion=!numeric(value)?null:datedCfd?cfdConversionText(s.current_value,datedCfd,value):
+    reference?money(s.current_value,currency)+' × '+Number(rate.toPrecision(8))+' · '+reference.day:null;
+  return {value,conversion,provisional:numeric(value)&&!!(datedCfd?.provisional||reference),
     lastQuote,balanceSource:'Current module summary',reason:read?.error||(!read?'Module data not loaded':'Dated performance unavailable'),source:key};
 }
 function matching(key,p,asOf){
@@ -2150,9 +2239,9 @@ function makeStatements(p,from,to){
     if(m.automatic){
       const a=m.automatic,ref={module:key,date:to,description:m.conversion||m.balanceSource||label,details:a.period?.sources};
       if(numeric(m.value)){
-        if(key==='etf'&&numeric(a.period?.holdingsValue)&&numeric(a.period.reserveCash)&&Math.abs(a.period.holdingsValue+a.period.reserveCash-m.value)<0.011){
-          post('asset','ETF holdings',cents(m.value-a.period.reserveCash),ref,'noncurrentAsset');
-          post('asset','ETF reserve cash',a.period.reserveCash,ref,'currentAsset');
+        if(key==='etf'&&(m.partialAssets||numeric(a.reserveCash)&&numeric(a.holdingsValue)&&Math.abs(a.reserveCash+a.holdingsValue-m.value)<0.011)){
+          if(numeric(a.holdingsValue))post('asset','ETF holdings',a.holdingsValue,ref,'noncurrentAsset');
+          if(numeric(a.reserveCash))post('asset','ETF reserve cash',a.reserveCash,ref,'currentAsset');
         }else post('asset',label,m.value,ref,key==='etf'?'unclassified':'currentAsset');
         for(const [id,linked] of Object.entries(p.assetModuleMatches||{}))if(linked===key)matched.add(id);
         post('asset','Funding awaiting module reconciliation',-(principalBefore+principalPeriod),ref);
@@ -2257,13 +2346,9 @@ function makeStatements(p,from,to){
     }
     // Purchases before this period already reduced accumulated results and the opening count restores the asset.
   }
-  for(const a of p.accounts){
+  for(const a of accountBalances(to)){
     const row=ledger.get('asset|'+bank(a.id));if(!row)continue;
-    let units=a.openingDate>to?0:parseNum(a.opening),known=Boolean(a.currency);
-    eachBankLeg(p,(r,key,leg)=>{if(leg.accountId!==a.id||!validDate(r.date)||r.date>to)return;
-      const n=bankAmount(p,a,leg,r.accountFx?.[leg.role]);if(n===null)known=false;else units+=n;
-    });
-    row.displayName=(incl(p,'cash_savings')&&a.id===p.savingsMirrorAccount?'Cash Savings / Bank — ':'Cash / Bank — ')+a.name+' ('+(known?money(cents(units),a.currency)+' '+a.currency:'native balance unavailable')+')';
+    row.displayName=(incl(p,'cash_savings')&&a.id===p.savingsMirrorAccount?'Cash Savings / Bank — ':'Cash / Bank — ')+a.name+' ('+nativeBalanceLabel(a)+')';
   }
   if(p.goals.some(g=>g.savedMain))warnings.add('Review saved goal balances against savings postings');
   return {ledger:[...ledger.values()],warnings:[...warnings],modules};
@@ -2324,12 +2409,13 @@ function presentStatements(box,p,from,to,ledger,warnings,modules={}){
   income.push(section('Other income'),...group('other').map(r=>detail(r,-1)));
   if(gains.length)income.push(section('Valuation and currency gains'),...gains.map(r=>detail(r,-1)));
   const unavailable=[];
+  const incompletePerformance=Object.entries(modules).some(([k,m])=>incl(p,k)&&!m.period);
   for(const [key,m] of Object.entries(modules)){
     if(!incl(p,key))unavailable.push(note(moduleNames[key],'Excluded in Portfolio asset matching'));
     else if(!m.period)unavailable.push(note(moduleNames[key],m.reason));
     else if(key==='cash_savings'&&p.savingsMirrorAccount)income.push(note(moduleNames[key],'Interest is reported through the matched bank account'));
   }
-  income.push(...unavailable,subtotal('Total other income'+(unavailable.length?' (partial)':''),op(other)));
+  income.push(...unavailable,subtotal('Total other income'+(incompletePerformance?' (partial)':''),op(other)));
   income.push(section('Expenses'),...group('expense').map(r=>detail(r,-1)),section('Investment losses and fees'));
   income.push(...group('loss').map(r=>detail(r,-1)));
   for(const [key,m] of Object.entries(modules)){
@@ -2339,11 +2425,11 @@ function presentStatements(box,p,from,to,ledger,warnings,modules={}){
     income.push(note(moduleNames[key],known?'0.00':'Gross loss breakdown unavailable'));
   }
   if(declines.length)income.push(section('Valuation and currency losses'),...declines.map(r=>detail(r,-1)));
-  income.push(...unavailable,subtotal('Total expenses'+(unavailable.length?' (partial)':''),op(expenses)));
+  income.push(...unavailable,subtotal('Total expenses'+(incompletePerformance?' (partial)':''),op(expenses)));
   const projectView=projectPeriod(p,from,to),overlap=projectOverlap(p,earnings,projectView);
-  income.push(subtotal('Budgeting result before commercial projects',op(earnings)),section('Commercial project profit / (loss)'));
+  income.push(subtotal('Budgeting result before commercial projects'+(incompletePerformance?' (partial)':''),op(earnings)),section('Commercial project profit / (loss)'));
   for(const r of projectView.rows){
-    income.push(r.unavailable?note(r.name,'Unavailable'): {name:r.name,refs:r.refs,values:[show(r.amount),'']});
+    income.push(r.unavailable?note(r.name,r.reason||'Unavailable'): {name:r.name,refs:r.refs,values:[show(r.amount),'']});
   }
   if(!projectView.rows.length)income.push(note('Commercial projects',projectView.warnings.length?'Results unavailable':'No registered projects'));
   income.push(projectView.warnings.length&&!projectView.known.size?note('Net project profit / (loss)','Unavailable'):
@@ -2365,8 +2451,49 @@ function presentStatements(box,p,from,to,ledger,warnings,modules={}){
   }
   const classified=positions.map(r=>[maturity(r),r]);
   const pos=k=>classified.filter(([kind])=>kind===k).map(([,r])=>r);
-  block(position,'Non-current assets',pos('noncurrentAsset'),1,true);
-  block(position,'Current assets',pos('currentAsset'),1,true);
+  const posted=(name,key)=>positions.some(r=>r.name===name&&r.refs.some(e=>e.ref.module===key));
+  const etf=modules.etf,savings=modules.cash_savings;
+  const etfEnabled=!!etf&&incl(p,'etf'),savingsEnabled=!!savings&&incl(p,'cash_savings');
+  const holdingsMissing=etfEnabled&&!posted('ETF holdings','etf');
+  const reserveMissing=etfEnabled&&!posted('ETF reserve cash','etf');
+  const etfCombined=posted(moduleNames.etf,'etf');
+  const etfMessage=etfCombined?'Included in unclassified ETF total · breakdown unavailable':etf?.reason||'Awaiting ETF valuation';
+  const mirror=p.accounts.find(a=>a.id===p.savingsMirrorAccount);
+  const mirrorRow=mirror&&positions.some(r=>r.name.endsWith(' ['+mirror.id+']')&&r.name.startsWith('Cash / Bank — '));
+  const savingsMissing=savingsEnabled&&!mirrorRow&&!posted(moduleNames.cash_savings,'cash_savings');
+  const longTerm=pos('noncurrentAsset');
+  position.push(section('Non-current assets'),...longTerm.map(r=>{
+    const line=detail(r,1);
+    if(etf?.provisional&&r.name==='ETF holdings')line.name+=' (provisional valuation)';
+    return line;
+  }));
+  if(holdingsMissing)position.push(note('ETF holdings',etfMessage));
+  position.push(subtotal('Total non-current assets'+(holdingsMissing?' (partial)':etfEnabled&&etf.provisional?' (provisional)':''),total(longTerm)));
+  const current=pos('currentAsset');
+  const cfdIncluded=!!cfd&&incl(p,'cfd');
+  const cfdPosition=current.find(r=>r.name===moduleNames.cfd&&r.refs.some(e=>e.ref.module==='cfd'));
+  const cfdMissing=cfdIncluded&&!cfdPosition;
+  const currentPartial=cfdMissing||cfdIncluded&&cfd.partialCash||reserveMissing||savingsMissing;
+  const assetPartial=cfdMissing||cfdIncluded&&cfd.partialCash||savingsMissing||(reserveMissing||holdingsMissing)&&!etfCombined;
+  const provisional=cfdIncluded&&cfd.provisional||savingsEnabled&&!mirrorRow&&savings.provisional;
+  const status=assetPartial?' (partial)':(provisional||etfEnabled&&etf.provisional)?' (provisional)':'';
+  const currentStatus=currentPartial?' (partial)':provisional?' (provisional)':'';
+  position.push(section('Current assets'));
+  for(const r of current){
+    const row=detail(r,1);
+    if(cfd&&r===cfdPosition){
+      if(cfd.partialCash)row.name+=' — broker cash only (equity incomplete)';
+      if(cfd.provisional)row.name+=' (provisional FX)';
+    }
+    if(savings?.provisional&&r.name===moduleNames.cash_savings)row.name+=' (provisional FX)';
+    position.push(row);
+  }
+  if(cfdMissing)position.push(note('CFD Journal — net balance',
+    numeric(cfd.value)?'Funding reconciliation pending · '+money(cfd.value,p.mainCurrency):cfd.reason||'Awaiting dated CFD valuation'));
+  if(cfd&&!cfdIncluded)position.push(note('CFD Journal','Excluded in Portfolio asset matching'));
+  if(reserveMissing)position.push(note('ETF reserve cash',etfMessage));
+  if(savingsMissing)position.push(note('Cash Savings',p.savingsMirrorAccount?'Matched bank balance unavailable':savings.reason||'Awaiting dated savings balance'));
+  position.push(subtotal('Total current assets'+currentStatus,total(current)));
   block(position,'Assets awaiting classification',pos('unclassified'),1);
   if(Object.keys(modules).length){
     position.push(section('Module net balances · breakdown of assets'));
@@ -2378,17 +2505,22 @@ function presentStatements(box,p,from,to,ledger,warnings,modules={}){
       else if(positions.some(r=>r.refs.some(e=>e.ref.module===key)&&r.name!=='Funding awaiting module reconciliation'))
         basis=m.period?'included above':m.balanceSource+' included above';
       else basis='reference only · funding needs reconciliation';
+      if(m.partialAssets)basis='available components only · partial';
+      if(m.partialCash)basis='broker cash only · open position value unavailable';
+      if(m.provisional)basis+=key==='etf'?' · provisional valuation':' · provisional FX';
       const balance=numeric(m.value)?(key==='cfd'?money(m.value,p.mainCurrency):show(m.value)):'Unavailable';
       position.push(note(moduleNames[key]+' — net balance · '+basis,balance));
+      if(key==='etf'&&m.conversion)position.push(note('ETF valuation reference',m.conversion));
+      if(key==='cash_savings'&&m.conversion)position.push(note('Cash Savings conversion',m.conversion));
       if(key==='cfd'&&m.conversion)position.push(note('CFD conversion on the balance sheet date',m.conversion));
       else if(key==='cfd'&&numeric(m.value))position.push(note('Published reporting currency',p.mainCurrency+' · already reported by the module'));
 
     }
   }
-  position.push(subtotal('Total assets',total(positions.filter(r=>r.group==='asset'))));
+  position.push(subtotal('Total assets'+status,total(positions.filter(r=>r.group==='asset'))));
   block(position,'Current liabilities',pos('currentLiability'),-1,true);
   block(position,'Non-current liabilities',pos('noncurrentLiability'),-1,true);
-  position.push(subtotal('Less total liabilities',total(positions.filter(r=>r.group==='liability'))),subtotal('Net assets',total(positions)),section('Financed by · Capital'));
+  position.push(subtotal('Less total liabilities',total(positions.filter(r=>r.group==='liability'))),subtotal('Net assets'+status,total(positions)),section('Financed by · Capital'));
   const periodEquity=equity.filter(r=>r.name!=='Opening capital'&&r.name!=='Accumulated result before period'&&!r.name.endsWith('opening carrying value'));
   const opening=equity.filter(r=>!periodEquity.includes(r));
   position.push({name:'Opening capital',refs:opening.flatMap(r=>r.refs),values:[show(op(opening)),'']},
@@ -2516,15 +2648,20 @@ function incl(p,key){
   return p.reportIncludes?.[key] ?? (key!=='cash_savings'&&p.linkedPortfolioReviewed ? p.includeInvestmentPortfolioInNetWorth===true : !(p.assets?.length||p.netWorthItems?.some(r=>r.type==='asset')));
 }
 function applyReportBalance(f,p){
-  const matched=new Set(),available=new Set();let addition=0;
+  const matched=new Set(),available=new Set();let addition=0,partial=false,provisional=false;
   for(const key of Object.keys(moduleNames)){
     const m=inspectModule(key,p,thisMonth()+'-01',today());
-    if(incl(p,key)&&numeric(m.value)){available.add(key);if(key!=='cash_savings'||!p.savingsMirrorAccount)addition+=m.value;}
+    if(!incl(p,key))continue;
+    const mirrored=key==='cash_savings'&&p.savingsMirrorAccount;
+    if(mirrored?!p.accounts.some(a=>a.id===p.savingsMirrorAccount&&a.status!=='inactive'):!numeric(m.value)||m.partialAssets||m.partialCash)partial=true;
+    if(!mirrored&&m.provisional)provisional=true;
+    if(numeric(m.value)){available.add(key);if(key!=='cash_savings'||!p.savingsMirrorAccount)addition+=m.value;}
   }
   for(const [id,key] of Object.entries(p.assetModuleMatches||{}))if(available.has(key))matched.add(id);
   if(available.has('etf')&&available.has('cfd'))for(const id of p.portfolioOverlap||[])if(!Object.hasOwn(p.assetModuleMatches||{},id))matched.add(id);
   for(const a of p.assets)if(a.status==='active'&&matched.has('asset:'+a.id))addition-=a.currentMain;
   for(const a of p.netWorthItems)if(a.type==='asset'&&matched.has('register:'+a.id))addition-=a.mainValue;
+  f.valuationStatus=partial?' (partial)':provisional?' (provisional)':'';
   f.totalAssets+=addition;f.netAssets+=addition;f.netWorth=f.totalAssets-f.totalLiabilities;return f;
 }
 for(const prefix of ['debt','receivable']){
