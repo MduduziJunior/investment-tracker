@@ -1,3 +1,7 @@
+
+
+
+
 <!DOCTYPE html>
 <!--
 SUPABASE INVESTMENT TRACKER — CFD MODULE — CLOUD-NATIVE REPLACEMENT
@@ -596,6 +600,7 @@ button{cursor:pointer}
             </div>
           </div>
 
+          <div id="entryPositions" class="group hidden"></div>
           <div class="group">
             <div class="group-title"><h3>Add Trade Adjustment</h3><span>One event at a time</span></div>
             <div class="grid">
@@ -603,6 +608,7 @@ button{cursor:pointer}
               <div class="field"><label class="required">Time</label><input id="adjustTime" type="time" /></div>
               <div class="field"><label>Current Market Price</label><input id="adjustMarketPrice" type="number" step="any" /></div>
               <div class="field"><label class="required">Adjustment Type</label><select id="adjustType"><option>Move Stop Loss</option><option>Move Take Profit</option><option>Move SL to Breakeven</option><option>Trailing Stop Update</option><option>Partial Close</option><option>Add to Position</option><option>Reduce Position</option><option>Manual Risk Reduction</option><option>Other</option></select></div>
+              <div class="field hidden" id="legPicker"><label for="managedLeg">Apply adjustment to</label><select id="managedLeg"></select></div>
               <div class="field"><label>Previous SL</label><input id="previousSL" readonly /></div>
               <div class="field"><label>New SL</label><input id="newSL" type="number" step="any" /></div>
               <div class="field"><label>Previous TP</label><input id="previousTP" readonly /></div>
@@ -614,8 +620,14 @@ button{cursor:pointer}
               <div class="field span2"><label>Reason</label><input id="adjustReason" placeholder="Protect profit, structure invalidated, scale out..." /></div>
               <div class="field span2"><label>Management Notes</label><input id="adjustNotes" placeholder="What changed and why?" /></div>
             </div>
+            <div id="addedEntryForm" class="hidden">
+              <h3 id="addedEntryTitle">Open another entry</h3>
+              <p class="muted" id="addedEntryContext"></p>
+              <div id="addedEntryFields"></div>
+              <div class="field"><label for="addedNote">Notion link for this entry (optional)</label><input id="addedNote" type="url" placeholder="Uses the trade’s shared note if left blank" /></div>
+            </div>
             <div id="adjustValidation" class="validation"></div>
-            <div class="stage-actions"><span class="muted" style="font-size:10px">Use partial P/L from your broker when available.</span><div><button class="btn primary" id="addAdjustmentBtn">Add Adjustment</button></div></div>
+            <div class="stage-actions"><span class="muted" style="font-size:10px"><span id="adjustHelp">Use partial P/L from your broker when available.</span></span><div><button class="btn primary" id="addAdjustmentBtn">Add Adjustment</button></div></div>
           </div>
 
           <div class="group">
@@ -656,7 +668,7 @@ button{cursor:pointer}
             <div class="group-title"><h3>MAE / MFE & Outcome Analysis</h3><span>Calculated from entry and price extremes</span></div>
             <div class="calc-grid">
               <div class="calc"><div class="k">Net P/L</div><div class="v" id="rNetPnl">—</div><div class="s">All legs − all costs</div></div>
-              <div class="calc"><div class="k">R-Multiple</div><div class="v" id="rMultiple">—</div><div class="s">Net P/L ÷ initial risk</div></div>
+              <div class="calc"><div class="k">R-Multiple</div><div class="v" id="rMultiple">—</div><div class="s">Net P/L ÷ Entry 1 initial risk</div></div>
               <div class="calc"><div class="k">Return on Equity</div><div class="v" id="rReturnPct">—</div><div class="s">Net P/L ÷ starting equity</div></div>
               <div class="calc"><div class="k">MAE</div><div class="v" id="rMAE">—</div><div class="s" id="rMAESub">Maximum adverse excursion</div></div>
               <div class="calc"><div class="k">MFE</div><div class="v" id="rMFE">—</div><div class="s" id="rMFESub">Maximum favourable excursion</div></div>
@@ -812,7 +824,7 @@ const MODULE_CONFIG = Object.freeze({
   id: 'cfd',
   cloudId: CLOUD_MODULE_ID,
   name: 'CFD Investment Module',
-  version: '7.3.1',
+  version: '7.4.1',
   schemaVersion: 5,
   bridgeVersion: 2,
   route: './index.html',
@@ -1504,7 +1516,8 @@ function config(){
     if(cache?.base_code==='USD'&&finite(cache.time_last_update_unix)){
       const day=new Date(cache.time_last_update_unix*1000).toISOString().slice(0,10);
       for(const cur of budgetCurrencies)if(finite(cache.rates?.[cur])&&cache.rates[cur]>0&&(day<=nowParts().date)){
-        (result.rates[cur]||={})[day]??=cache.rates[cur];
+        const rates=result.rates[cur] || (result.rates[cur]={});
+        if(rates[day]==null) rates[day]=cache.rates[cur];
       }
     }
   }catch{/* Missing dated quotes can be entered from broker records. */}
@@ -1535,7 +1548,7 @@ function echoFunding(x){
 }
 function fundingChoices(){
   const sel=$('cfdBudgetRef'),old=sel.value;
-  sel.replaceChildren(new Option('Select a Budgeting movement',''));
+  sel.options.length=0; sel.add(new Option('Select a Budgeting movement',''));
   for(const b of budgetDirectory?.funding||[]){
     if(funding.some(x=>x.id!==editingFunding&&x.budgetLink?.id===b.id))continue;
     const account=budgetDirectory.accounts.find(a=>a.id===b.accountId);
@@ -1606,6 +1619,10 @@ function periodReport(c,from,to){
     const entryCost=num(entry.entryCommission)+num(entry.spreadCost);
     if(entryCost)add(entry.date,-entryCost,t.id,'Entry costs','fees');
     for(const a of t.management||[]){
+      if(a.addedEntry){
+        const fees=num(a.addedEntry.entryCommission)+num(a.addedEntry.spreadCost);
+        if(fees) add(a.date,-fees,t.id,'Added entry costs '+a.id,'fees');
+      }
       if(num(a.partialRealizedPnl))add(a.date,num(a.partialRealizedPnl),t.id,'Partial close '+(a.id||''),'realized');
     }
     if(t.status==='CLOSED'){
@@ -1613,12 +1630,17 @@ function periodReport(c,from,to){
       if(exit<=to){
         const m=resultMetrics(t,t.result);if(!m.pnlKnown)throw Error('Missing final P/L for '+t.id);
         add(exit,m.finalGross,t.id,'Final close','realized');
-        const cost=m.costs-entryCost;if(cost)add(exit,-cost,t.id,'Closing costs and financing','fees');
+        const cost=num(t.result.exitCommission)+num(t.result.swapFinancing)+num(t.result.otherCosts);if(cost)add(exit,-cost,t.id,'Closing costs and financing','fees');
       }
     }
   }
   function positionMark(day){
-    const open=trades.filter(t=>t.status!=='DRAFT'&&t.entry?.date<=day&&(t.status!=='CLOSED'||t.result?.exitDate>day));
+    const open=trades.filter(t=>{
+      if(t.status==='DRAFT' || t.entry?.date>day || (t.status==='CLOSED' && t.result?.exitDate<=day)) return false;
+      if(!(num(t.entry?.positionSize)>0)) return true;
+      const management=(t.management||[]).filter(a=>!a.date||a.date<=day);
+      return currentState({...t,management}).size>0;
+    });
     if(!open.length)return 0;
     const mark=c.marks?.[day];if(!finite(mark))throw Error('Enter broker open P/L for '+day);
     sources.push({date:day,reference:open.map(t=>t.id).join(', '),description:'Broker open P/L '+mark+' USD'});return mark;
@@ -1681,12 +1703,12 @@ async function prepareStatement(){
       if(!dated(day)||day>nowParts().date)throw Error('Choose the broker observation date.');
       if(fx!=null){
         if(fx<=0||c.currency==='USD'&&fx!==1)throw Error('Enter a positive reporting-currency rate. USD to USD is 1.');
-        const rates=c.rates[c.currency]||={};
+        const rates=c.rates[c.currency] || (c.rates[c.currency]={});
         if(rates[day]!=null&&rates[day]!==fx&&!confirm('Replace the saved exchange rate for '+day+' and recalculate affected statements?'))return;
         rates[day]=fx;
       }
       if(equity!=null){
-        c.equity||={};
+        if(!c.equity) c.equity={};
         if(c.equity[day]!=null&&c.equity[day]!==equity&&!confirm('Replace the saved broker closing equity for '+day+'?'))return;
         c.equity[day]=equity;
       }
@@ -2153,17 +2175,19 @@ function setValue(id, value){ $(id).value = value ?? ''; }
 function getValue(id){ return $(id).value; }
 function getNumber(id){ return nullableNum($(id).value); }
 
-function collectEntry(){
+function collectEntry(prefix=''){
+  const field=id=>getValue(prefix+id), number=id=>getNumber(prefix+id);
   return {
-    date:getValue('entryDate'), time:getValue('entryTime'), instrument:normalizeInstrumentName(getValue('instrument')), assetType:getValue('assetType'), direction:getValue('direction'), broker:getValue('broker').trim(), accountName:getValue('accountName').trim(), session:getValue('session'), strategy:getValue('strategy').trim(), htfBias:getValue('htfBias'), entryTimeframe:getValue('entryTimeframe').trim(),
-    plannedEntry:getNumber('plannedEntry'), actualEntry:getNumber('actualEntry'), initialSL:getNumber('initialSL'), initialTP:getNumber('initialTP'), equityBefore:getNumber('equityBefore'), plannedRiskPct:getNumber('plannedRiskPct'), positionSize:getNumber('positionSize'), valuePerUnit:getNumber('valuePerUnit'), pipSize:getNumber('pipSize'), leverage:getNumber('leverage'), spreadCost:getNumber('spreadCost') ?? 0, entryCommission:getNumber('entryCommission') ?? 0,
-    entryTrigger:getValue('entryTrigger').trim(), keyLevel:getValue('keyLevel').trim(), marketCondition:getValue('marketCondition'), newsRisk:getValue('newsRisk').trim(), tradeThesis:getValue('tradeThesis').trim(), preTradeNotes:getValue('preTradeNotes').trim()
+    date:field('entryDate'), time:field('entryTime'), instrument:normalizeInstrumentName(field('instrument')), assetType:field('assetType'), direction:field('direction'), broker:field('broker').trim(), accountName:field('accountName').trim(), session:field('session'), strategy:field('strategy').trim(), htfBias:field('htfBias'), entryTimeframe:field('entryTimeframe').trim(),
+    plannedEntry:number('plannedEntry'), actualEntry:number('actualEntry'), initialSL:number('initialSL'), initialTP:number('initialTP'), equityBefore:number('equityBefore'), plannedRiskPct:number('plannedRiskPct'), positionSize:number('positionSize'), valuePerUnit:number('valuePerUnit'), pipSize:number('pipSize'), leverage:number('leverage'), spreadCost:number('spreadCost') ?? 0, entryCommission:number('entryCommission') ?? 0,
+    entryTrigger:field('entryTrigger').trim(), keyLevel:field('keyLevel').trim(), marketCondition:field('marketCondition'), newsRisk:field('newsRisk').trim(), tradeThesis:field('tradeThesis').trim(), preTradeNotes:field('preTradeNotes').trim()
   };
 }
 function entryFingerprint(e){ return [normalizeInstrumentName(e.instrument),e.direction,e.date,e.time,effectiveEntry(e),e.broker,e.accountName].map(v=>String(v??'').trim().toUpperCase()).join('|'); }
 function findDuplicateTrade(entry,currentTradeId){
   const fp=entryFingerprint(entry);
-  return trades.find(x=>x.id!==currentTradeId && x.status!=='DRAFT' && entryFingerprint(x.entry||{})===fp) || null;
+  return trades.find(x=>x.id!==currentTradeId && x.status!=='DRAFT' &&
+    (entryFingerprint(x.entry||{})===fp || (x.management||[]).some(a=>a.addedEntry && entryFingerprint(a.addedEntry)===fp && num(a.addedEntry.positionSize)===num(entry.positionSize)))) || null;
 }
 function saveEntryToModel(status){
   if(!mutationAllowed()) return false;
@@ -2187,6 +2211,8 @@ function validateEntry(e){
   if(!(e.plannedEntry>0)) errors.push('Planned entry price must be greater than zero.'); if(!(e.initialSL>0)) errors.push('Initial stop loss is required.'); if(!(e.initialTP>0)) errors.push('Initial take profit is required.');
   if(e.direction==='BUY' && e.plannedEntry>0){ if(!(e.initialSL<e.plannedEntry)) errors.push('For a BUY, stop loss should be below entry.'); if(!(e.initialTP>e.plannedEntry)) errors.push('For a BUY, take profit should be above entry.'); }
   if(e.direction==='SELL' && e.plannedEntry>0){ if(!(e.initialSL>e.plannedEntry)) errors.push('For a SELL, stop loss should be above entry.'); if(!(e.initialTP<e.plannedEntry)) errors.push('For a SELL, take profit should be below entry.'); }
+  if(e.actualEntry!=null && !(e.actualEntry>0)) errors.push('Actual fill price must be positive.');
+  if(num(e.spreadCost)<0 || num(e.entryCommission)<0) errors.push('Entry costs cannot be negative.');
   if(!(e.positionSize>0)) errors.push('Position size is required and must be greater than zero.'); if(!(e.valuePerUnit>0)) errors.push('Value per price move is required and must be greater than zero.');
   return errors;
 }
@@ -2211,12 +2237,56 @@ function plannedRR(e){
   return risk>0 ? reward/risk : null;
 }
 function currentState(t){
-  const e=t.entry||{}; let sl=nullableNum(e.initialSL), tp=nullableNum(e.initialTP), size=num(e.positionSize), partial=0;
-  (t.management||[]).forEach(a=>{
-    const nextSL=nullableNum(a.newSL),nextTP=nullableNum(a.newTP),nextSize=nullableNum(a.positionAfter);
-    if(nextSL!=null) sl=nextSL; if(nextTP!=null) tp=nextTP; if(nextSize!=null) size=nextSize; partial += num(a.partialRealizedPnl);
-  });
-  return {sl,tp,size,partialRealizedPnl:partial};
+  const first=t.entry||{};
+  const makeLeg=(id,entry)=>({id,entry,qty:num(entry.positionSize),sl:nullableNum(entry.initialSL),tp:nullableNum(entry.initialTP)});
+  const legs=[makeLeg('initial',first)];
+  let partial=0,addedCosts=0;
+  for(const a of t.management||[]){
+    partial+=num(a.partialRealizedPnl);
+    if(a.type==='Add to Position' && isObject(a.addedEntry)){
+      legs.push(makeLeg(a.id,a.addedEntry));
+      addedCosts+=num(a.addedEntry.spreadCost)+num(a.addedEntry.entryCommission);
+      continue;
+    }
+    const selected=legs.filter(l=>(legs.length===1 || l.qty>0) && (!a.legId || l.id===a.legId));
+    const before=legs.reduce((sum,l)=>sum+l.qty,0);
+    const groupSize=selected.reduce((sum,l)=>sum+l.qty,0);
+    const after=nullableNum(a.positionAfter);
+    const recordedBefore=nullableNum(a.positionBefore);
+    const reduction=after!=null && recordedBefore!=null && ['Partial Close','Reduce Position'].includes(a.type);
+    const delta=legs.length>1 && reduction?after-recordedBefore:after-before;
+    for(const l of selected){
+      if(nullableNum(a.newSL)!=null) l.sl=num(a.newSL);
+      if(nullableNum(a.newTP)!=null) l.tp=num(a.newTP);
+      // Older adjustments reported only the total size and retained the original basis.
+      if(after!=null && groupSize>0) l.qty=Math.max(0,normalizeZero(l.qty*(groupSize+delta)/groupSize));
+      else if(after!=null && legs.length===1) l.qty=after;
+    }
+  }
+  const open=legs.filter(l=>l.qty>0), size=open.reduce((n,l)=>n+l.qty,0);
+  const shared=key=>open.length && open.every(l=>l[key]===open[0][key])?open[0][key]:null;
+  return {legs,size,sl:open.length?shared('sl'):legs[0].sl,tp:open.length?shared('tp'):legs[0].tp,
+    addedCosts,partialRealizedPnl:partial,average:size && open.every(l=>effectiveEntry(l.entry)>0)?open.reduce((n,l)=>n+effectiveEntry(l.entry)*l.qty,0)/size:null};
+}
+function sizeTolerance(size){
+  return Math.abs(size)*Number.EPSILON*8;
+}
+function positionPnl(s,exit,qty,legId){
+  if(s.legs.length===1){
+    const e=s.legs[0].entry;
+    return qty===0?0:signedPnl(e.direction,effectiveEntry(e),exit,qty,e.valuePerUnit);
+  }
+  const legs=s.legs.filter(l=>l.qty>0 && (!legId||l.id===legId));
+  const available=legs.reduce((n,l)=>n+l.qty,0);
+  if(qty===0) return 0;
+  if(!available || exit==null) return null;
+  let total=0;
+  for(const l of legs){
+    const pnl=signedPnl(l.entry.direction,effectiveEntry(l.entry),exit,qty*l.qty/available,l.entry.valuePerUnit);
+    if(pnl==null) return null;
+    total+=pnl;
+  }
+  return total;
 }
 function signedPnl(direction, entry, exit, size, valuePerUnit){
   const vpu=parseNumeric(valuePerUnit), qty=parseNumeric(size);
@@ -2225,25 +2295,128 @@ function signedPnl(direction, entry, exit, size, valuePerUnit){
   return movement*qty*vpu;
 }
 
-function calculateEntryPreview(){
-  const e=collectEntry(), ep=effectiveEntry(e), sl=e.initialSL, tp=e.initialTP, size=num(e.positionSize), vpu=knownValuePerUnit(e), eq=num(e.equityBefore), pip=e.pipSize;
+function calculateEntryPreview(eventOrPrefix){
+  const prefix=eventOrPrefix==='added-'?'added-':'';
+  const field=id=>$(prefix+id);
+  const e=collectEntry(prefix), ep=effectiveEntry(e), sl=e.initialSL, tp=e.initialTP, size=num(e.positionSize), vpu=knownValuePerUnit(e), eq=num(e.equityBefore), pip=e.pipSize;
   const slDist=(ep&&sl!=null)?Math.abs(ep-sl):null, tpDist=(ep&&tp!=null)?Math.abs(tp-ep):null;
   const risk=slDist!=null&&vpu!=null&&size>0?slDist*size*vpu:null, reward=tpDist!=null&&vpu!=null&&size>0?tpDist*size*vpu:null, rr=slDist>0&&tpDist!=null?tpDist/slDist:null;
-  $('cSLDistance').textContent=slDist==null?'—':fmt(slDist,8); $('cTPDistance').textContent=tpDist==null?'—':fmt(tpDist,8); $('cRR').textContent=rr==null?'—':`1 : ${rr.toFixed(2)}`;
-  $('cRiskMoney').textContent=risk==null?'—':money(risk); $('cRewardMoney').textContent=reward==null?'—':money(reward); $('cRiskActualPct').textContent=eq>0&&risk!=null?`${(risk/eq*100).toFixed(2)}% of equity`:'—';
-  $('cSLPips').textContent=pip>0&&slDist!=null?`${(slDist/pip).toFixed(1)} pips / points`:'Pip / point size not set'; $('cTPPips').textContent=pip>0&&tpDist!=null?`${(tpDist/pip).toFixed(1)} pips / points`:'Pip / point size not set';
-  const riskBudget=eq*num(e.plannedRiskPct)/100; const suggested=(slDist>0&&vpu>0&&riskBudget>0)?riskBudget/(slDist*vpu):null; $('cSuggestedSize').textContent=suggested==null?'—':fmt(suggested,6);
+  field('cSLDistance').textContent=slDist==null?'—':fmt(slDist,8); field('cTPDistance').textContent=tpDist==null?'—':fmt(tpDist,8); field('cRR').textContent=rr==null?'—':`1 : ${rr.toFixed(2)}`;
+  field('cRiskMoney').textContent=risk==null?'—':money(risk); field('cRewardMoney').textContent=reward==null?'—':money(reward); field('cRiskActualPct').textContent=eq>0&&risk!=null?`${(risk/eq*100).toFixed(2)}% of equity`:'—';
+  field('cSLPips').textContent=pip>0&&slDist!=null?`${(slDist/pip).toFixed(1)} pips / points`:'Pip / point size not set'; field('cTPPips').textContent=pip>0&&tpDist!=null?`${(tpDist/pip).toFixed(1)} pips / points`:'Pip / point size not set';
+  const riskBudget=eq*num(e.plannedRiskPct)/100; const suggested=(slDist>0&&vpu>0&&riskBudget>0)?riskBudget/(slDist*vpu):null; field('cSuggestedSize').textContent=suggested==null?'—':fmt(suggested,6);
+  if(prefix) return;
   const errors=validateEntry(e); if(errors.length) showValidation('entryValidation',errors); else hideValidation('entryValidation');
 }
 
+function initializeAddedEntryForm(){
+  const fields=$('addedEntryFields');
+  // Use the same entry controls, labels, options and calculation cards as Stage 1.
+  for(const group of $$('#stage1 > .group')){
+    const copy=group.cloneNode(true);
+    copy.querySelectorAll('[id]').forEach(el=>{el.id='added-'+el.id;});
+    fields.append(copy);
+  }
+  $('added-tradeId').closest('.field').remove();
+  for(const id of ['instrument','direction','assetType','broker','accountName']){
+    $('added-'+id).closest('.field').classList.add('hidden');
+  }
+  const actual=$('added-actualEntry');
+  actual.placeholder='Executed fill price';
+  actual.closest('.field').querySelector('label').classList.add('required');
+  const time=$('added-entryTime');
+  time.insertAdjacentHTML('afterend','<label><input type="checkbox" id="addedTimeUnknown" style="width:auto"> Exact time unverified</label>');
+  $('addedTimeUnknown').addEventListener('change',()=>{
+    time.readOnly=$('addedTimeUnknown').checked;
+    if(time.readOnly) time.value='';
+  });
+  fields.addEventListener('input',()=>calculateEntryPreview('added-'));
+}
+function configureManagementForm(reset=false){
+  const t=currentTrade(); if(!t) return;
+  const type=getValue('adjustType'),adding=type==='Add to Position',s=currentState(t);
+  const form=$('addedEntryForm');
+  form.classList.toggle('hidden',!adding);
+  const typeField=$('adjustType').closest('.field');
+  for(const field of typeField.parentElement.children){
+    if(field!==typeField) field.classList.toggle('hidden',adding);
+  }
+  const picker=$('managedLeg'),previous=reset?'':picker.value;
+  const choose=!adding && s.legs.length>1;
+  $('legPicker').classList.toggle('hidden',!choose);
+  picker.options.length=0; picker.add(new Option('All open entries',''));
+  if(choose){
+    s.legs.forEach((l,i)=>{
+      if(l.qty>0) picker.add(new Option('Entry '+(i+1)+' · '+fmt(l.qty,6)+' @ '+fmt(effectiveEntry(l.entry),8),l.id));
+    });
+    if([...picker.options].some(option=>option.value===previous)) picker.value=previous;
+  }
+  $('addAdjustmentBtn').textContent=adding?'Save & Open Added Entry':'Add Adjustment';
+  $('adjustHelp').textContent=adding?'The new fill opens under this trade ID.':
+    choose?'Position After is the total remaining size. Selecting all entries allocates a reduction proportionally.':'Use partial P/L from your broker when available.';
+  if(!adding) return;
+  const entry=t.entry;
+  $('addedEntryTitle').textContent='Open Entry '+(s.legs.length+1);
+  $('addedEntryContext').textContent=[entry.instrument,entry.direction,entry.broker,entry.accountName,t.id].filter(Boolean).join(' · ');
+  if(reset || form.dataset.tradeId!==t.id){
+    form.dataset.tradeId=t.id;
+    for(const el of form.querySelectorAll('input,select,textarea')){el.value='';}
+    for(const id of ['instrument','direction','assetType','broker','accountName','valuePerUnit','pipSize','leverage','strategy','htfBias','tradeThesis']){
+      setValue('added-'+id,entry[id]);
+    }
+    setValue('added-entryDate',nowParts().date);
+    setValue('added-spreadCost',0); setValue('added-entryCommission',0);
+    $('addedTimeUnknown').checked=false; $('added-entryTime').readOnly=false;
+  }
+  calculateEntryPreview('added-');
+}
+function renderEntryPositions(t,s){
+  const box=$('entryPositions');
+  box.classList.toggle('hidden',s.legs.length===1);
+  if(s.legs.length===1){box.textContent='';return;}
+  const qtyTitle=t.status==='CLOSED'?'Size before final exit':'Open size';
+  const rows=s.legs.map((l,i)=>'<tr><td>Entry '+(i+1)+'</td><td>'+fmt(effectiveEntry(l.entry),8)+'</td><td>'+fmt(l.entry.positionSize,6)+'</td><td>'+fmt(l.qty,6)+'</td><td>'+fmt(l.sl,8)+'</td><td>'+fmt(l.tp,8)+'</td></tr>').join('');
+  box.innerHTML='<div class="group-title"><h3>Position entries</h3><span>Weighted entry price '+fmt(s.average,8)+'</span></div><div style="overflow:auto"><table class="summary-table"><thead><tr><th>Entry</th><th>Fill price</th><th>Opened size</th><th>'+qtyTitle+'</th><th>SL</th><th>TP</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+}
+function renderAddedEvent(a,index,t){
+  const e=a.addedEntry,number=1+t.management.slice(0,index+1).filter(x=>x.addedEntry).length;
+  const link=normalizeNotionNotesUrl(e.notionNotesUrl||t.notionNotesUrl);
+  const rows=[['Planned entry',fmt(e.plannedEntry,8)],['Actual fill',fmt(e.actualEntry,8)],
+    ['Initial SL',fmt(e.initialSL,8)],['Initial TP',fmt(e.initialTP,8)],['Size',fmt(e.positionSize,6)],
+    ['Planned R:R',plannedRR(e)==null?'—':'1 : '+fmt(plannedRR(e),2)],['Initial risk',moneyOrDash(initialRiskMoney(e))],
+    ['Value per price move',e.valuePerUnit],['Equity before',e.equityBefore],['Planned risk %',e.plannedRiskPct],
+    ['Pip size',e.pipSize],['Leverage',e.leverage],['Spread cost',e.spreadCost],['Commission',e.entryCommission],
+    ['Session',e.session],['Strategy',e.strategy],['Higher-timeframe bias',e.htfBias],['Entry timeframe',e.entryTimeframe],
+    ['Entry trigger',e.entryTrigger],['Key level / zone',e.keyLevel],['Market condition',e.marketCondition],
+    ['News risk',e.newsRisk],['Thesis',e.tradeThesis],['Notes',e.preTradeNotes]];
+  const details=rows.filter(([,v])=>v!=null && v!=='').map(([label,v])=>'<tr><th>'+label+'</th><td>'+escapeHTML(String(v))+'</td></tr>').join('');
+  const note=link?'<p><a href="'+escapeHTML(link)+'" target="_blank" rel="noopener noreferrer">Open Notion note</a></p>':'';
+  const remove=t.status==='OPEN'?'<button class="delete-event" data-delete-adj="'+escapeHTML(a.id)+'" title="Delete added entry">✕</button>':'';
+  return '<div class="event"><div class="event-index">'+(index+1)+'</div><div><h4>Opened Entry '+number+'</h4><p>'+escapeHTML(e.date||'')+' · '+escapeHTML(e.time||'Time unverified')+' · '+escapeHTML(e.direction||'')+' '+fmt(e.positionSize,6)+' @ '+fmt(e.actualEntry,8)+'</p><details><summary>Entry plan and execution</summary><table class="summary-table"><tbody>'+details+'</tbody></table>'+note+'</details></div>'+remove+'</div>';
+}
+
 function collectAdjustment(){
-  return { id:uniqueToken('ADJ'), date:getValue('adjustDate'), time:getValue('adjustTime'), marketPrice:getNumber('adjustMarketPrice'), type:getValue('adjustType'), previousSL:getNumber('previousSL'), newSL:getNumber('newSL'), previousTP:getNumber('previousTP'), newTP:getNumber('newTP'), positionBefore:getNumber('positionBefore'), positionAfter:getNumber('positionAfter'), partialExitPrice:getNumber('partialExitPrice'), partialRealizedPnl:getNumber('partialRealizedPnl'), reason:getValue('adjustReason').trim(), notes:getValue('adjustNotes').trim(), createdAt:new Date().toISOString() };
+  return { legId:getValue('managedLeg')||undefined, id:uniqueToken('ADJ'), date:getValue('adjustDate'), time:getValue('adjustTime'), marketPrice:getNumber('adjustMarketPrice'), type:getValue('adjustType'), previousSL:getNumber('previousSL'), newSL:getNumber('newSL'), previousTP:getNumber('previousTP'), newTP:getNumber('newTP'), positionBefore:getNumber('positionBefore'), positionAfter:getNumber('positionAfter'), partialExitPrice:getNumber('partialExitPrice'), partialRealizedPnl:getNumber('partialRealizedPnl'), reason:getValue('adjustReason').trim(), notes:getValue('adjustNotes').trim(), createdAt:new Date().toISOString() };
 }
 function validateAdjustment(a,t){
   const errors=[];
+  const st=currentState(t);
+  if(a.addedEntry || st.legs.length>1){
+    const latest=[t.entry,...(t.management||[])].filter(x=>x.date).reduce((last,x)=>{
+      const stamp=x.date+'T'+(x.time||''); return stamp>last?stamp:last;
+    },'');
+    if(a.date<latest.slice(0,10) || (a.time && a.date+'T'+a.time<latest))
+      errors.push('Enter a date and time on or after the latest recorded event.');
+    if(!a.addedEntry && a.positionAfter!=null && !['Partial Close','Reduce Position'].includes(a.type))
+      errors.push('Use Partial Close or Reduce Position to record a change in size.');
+    if(a.legId && a.positionAfter!=null){
+      const leg=st.legs.find(l=>l.id===a.legId);
+      if(!leg || a.positionBefore-a.positionAfter-leg.qty>sizeTolerance(a.positionBefore)) errors.push('The reduction exceeds the selected entry’s remaining size.');
+    }
+  }
   if(t.status!=='OPEN') errors.push(t.status==='DRAFT'?'Open the trade from the Entry stage before adding management events.':'Closed trades are read-only and cannot receive new management events.');
   if(!a.date) errors.push('Adjustment date is required.');
-  if(!a.time) errors.push('Adjustment time is required.');
+  if(!a.time && !a.addedEntry?.timeUnverified) errors.push('Adjustment time is required.');
   if(a.positionAfter!=null && a.positionAfter<0) errors.push('Position after adjustment cannot be negative.');
 
   const needsSL=['Move Stop Loss','Move SL to Breakeven','Trailing Stop Update','Manual Risk Reduction'].includes(a.type);
@@ -2255,7 +2428,7 @@ function validateAdjustment(a,t){
     if(a.positionAfter==null) errors.push('Position after the reduction is required.');
     else if(a.positionBefore!=null && a.positionAfter>=a.positionBefore) errors.push('Position after a reduction must be smaller than position before.');
     if(!(a.partialExitPrice>0)) errors.push('A partial/reduction exit price is required.');
-    const canAuto=a.partialExitPrice>0&&a.positionBefore!=null&&a.positionAfter!=null&&knownValuePerUnit(t.entry||{})!=null;
+    const canAuto=a.partialExitPrice>0&&a.positionBefore!=null&&a.positionAfter!=null&&positionPnl(st,a.partialExitPrice,a.positionBefore-a.positionAfter,a.legId)!=null;
     if(a.partialRealizedPnl==null&&!canAuto) errors.push('Enter the partial realised P/L because it cannot be calculated safely from the available trade data.');
   }
   if(a.type==='Add to Position'){
@@ -2271,41 +2444,106 @@ function validateAdjustment(a,t){
 function autoPartialPnl(){
   const t=currentTrade(); if(!t) return; const type=getValue('adjustType');
   if(!['Partial Close','Reduce Position'].includes(type)) return;
-  const before=num(getNumber('positionBefore')), after=num(getNumber('positionAfter')), exit=getNumber('partialExitPrice'), e=t.entry||{};
-  const closed=Math.max(0,before-after); if(closed>0 && exit!=null){ const p=signedPnl(e.direction,effectiveEntry(e),exit,closed,e.valuePerUnit); if(p!=null) $('partialRealizedPnl').value=p.toFixed(2); }
+  const before=getNumber('positionBefore'), after=getNumber('positionAfter'), exit=getNumber('partialExitPrice');
+  const closed=before!=null && after!=null?before-after:0;
+  const p=closed>0?positionPnl(currentState(t),exit,closed,getValue('managedLeg')):null;
+  setValue('partialRealizedPnl',p==null?'':p.toFixed(2));
 }
 function adjustmentFingerprint(a){
-  return [a.date,a.time,a.type,a.marketPrice,a.newSL,a.newTP,a.positionAfter,a.partialExitPrice,a.partialRealizedPnl].map(v=>String(v??'')).join('|');
+  if(a.addedEntry) return ['fill',entryFingerprint(a.addedEntry),a.addedEntry.positionSize].join('|');
+  return [a.legId||'',a.date,a.time,a.type,a.marketPrice,a.newSL,a.newTP,a.positionAfter,a.partialExitPrice,a.partialRealizedPnl].map(v=>String(v??'')).join('|');
 }
 function addAdjustment(){
   if(!mutationAllowed()) return;
   const t=currentTrade(); if(!t) return;
   if(t.status!=='OPEN'){ toast('Management unavailable',t.status==='DRAFT'?'Save Entry & Open Trade first.':'This trade is closed and read-only.'); return; }
-  const a=collectAdjustment();
-  if(a.partialRealizedPnl==null && a.partialExitPrice!=null && a.positionBefore!=null && a.positionAfter!=null){ const closed=Math.max(0,a.positionBefore-a.positionAfter); a.partialRealizedPnl=signedPnl(t.entry.direction,effectiveEntry(t.entry),a.partialExitPrice,closed,t.entry.valuePerUnit); }
-  const errors=validateAdjustment(a,t);
+  let a=collectAdjustment();
+  let entryErrors=[];
+  if(a.type==='Add to Position'){
+    const entry=collectEntry('added-');
+    for(const key of ['instrument','direction','assetType','broker','accountName']) entry[key]=t.entry[key];
+    entry.timeUnverified=$('addedTimeUnknown').checked;
+    if(entry.timeUnverified) entry.time='';
+    const link=normalizeNotionNotesUrl(getValue('addedNote'));
+    entry.notionNotesUrl=link||'';
+    entryErrors=validateEntry({...entry,time:entry.timeUnverified?'unverified':entry.time});
+    if(link===null) entryErrors.push('Enter a complete http or https note link.');
+    if(!(entry.actualEntry>0)) entryErrors.push('Enter the actual fill price for this entry.');
+    if(entry.actualEntry>0 && (entry.direction==='SELL' ?
+      !(entry.initialTP<entry.actualEntry && entry.actualEntry<entry.initialSL) :
+      !(entry.initialSL<entry.actualEntry && entry.actualEntry<entry.initialTP))) entryErrors.push('Check the stop and target against the actual fill.');
+
+    const before=currentState(t).size;
+    a={id:a.id,createdAt:a.createdAt,type:a.type,date:entry.date,time:entry.time,addedEntry:entry,
+      marketPrice:entry.actualEntry,positionBefore:before,positionAfter:before+num(entry.positionSize)};
+  }
+  if(!['Partial Close','Reduce Position'].includes(a.type) && (a.partialExitPrice!=null || a.partialRealizedPnl!=null)){
+    entryErrors.push('Use Partial Close or Reduce Position to record an exit or realised P/L.');
+  }
+  if(a.partialRealizedPnl==null && a.partialExitPrice!=null && a.positionBefore!=null && a.positionAfter!=null){ const closed=Math.max(0,a.positionBefore-a.positionAfter); a.partialRealizedPnl=positionPnl(currentState(t),a.partialExitPrice,closed,a.legId); }
+  const errors=[...entryErrors,...validateAdjustment(a,t)];
+  if(a.addedEntry && (entryFingerprint(t.entry)===entryFingerprint(a.addedEntry) && num(t.entry.positionSize)===num(a.addedEntry.positionSize) || findDuplicateTrade(a.addedEntry,t.id))){
+    errors.push('This fill already exists as an opening entry.');
+  }
   if((t.management||[]).some(x=>adjustmentFingerprint(x)===adjustmentFingerprint(a))) errors.push('This exact management adjustment is already recorded for this trade.');
   if(errors.length){ showValidation('adjustValidation',errors); toast('Adjustment needs attention',errors[0]); return; }
-  hideValidation('adjustValidation'); t.management=t.management||[]; t.management.push(a); t.updatedAt=new Date().toISOString(); saveStore(); renderManagement(); clearAdjustmentInputs(); toast('Adjustment added',`${a.type} was added to the permanent management timeline.`);
+  hideValidation('adjustValidation'); t.management=t.management||[]; t.management.push(a); if(a.positionAfter!=null) resetResultSize(); t.updatedAt=new Date().toISOString(); saveStore(); renderManagement(); clearAdjustmentInputs(); toast('Adjustment added',`${a.type} was added to the permanent management timeline.`);
 }
 function deleteAdjustment(id){
   if(!mutationAllowed()) return;
-  const t=currentTrade(); if(!t || t.status!=='OPEN') return; if(!confirm('Delete this management event?')) return;
-  t.management=(t.management||[]).filter(a=>a.id!==id); t.updatedAt=new Date().toISOString(); saveStore(); renderManagement(); toast('Adjustment deleted');
+  const t=currentTrade(); if(!t || t.status!=='OPEN') return;
+  if(t.management.some(a=>a.addedEntry) && t.management[t.management.length-1]?.id!==id){
+    toast('Later events depend on this entry','Remove later management events first.'); return;
+  }
+  if(!confirm('Delete this management event?')) return;
+  const removed=t.management.find(a=>a.id===id);
+  t.management=t.management.filter(a=>a.id!==id);
+  if(removed?.positionAfter!=null) resetResultSize();
+  t.updatedAt=new Date().toISOString(); saveStore(); clearAdjustmentInputs(); renderManagement(); toast('Adjustment deleted');
+}
+function resetResultSize(){
+  const t=currentTrade();
+  if(!t || t.status!=='OPEN') return;
+  setValue('finalClosedSize',currentState(t).size);
+  setValue('finalLegGrossPnl','');
+  if(getNumber('finalExitPrice')!=null) autoFinalLegPnl();
 }
 function clearAdjustmentInputs(){
+  setValue('adjustType','Move Stop Loss');
+  configureManagementForm(true);
+  hideValidation('adjustValidation');
   const n=nowParts(); setValue('adjustDate',n.date); setValue('adjustTime',n.time); ['adjustMarketPrice','newSL','newTP','positionAfter','partialExitPrice','partialRealizedPnl','adjustReason','adjustNotes'].forEach(id=>setValue(id,'')); prepareAdjustmentDefaults();
 }
 function prepareAdjustmentDefaults(){
-  const t=currentTrade(); if(!t) return; const s=currentState(t); setValue('previousSL',s.sl); setValue('previousTP',s.tp); setValue('positionBefore',s.size); if(getValue('adjustType')==='Move SL to Breakeven') setValue('newSL',effectiveEntry(t.entry));
+  const t=currentTrade(); if(!t) return; const s=currentState(t); setValue('previousSL',s.sl); setValue('previousTP',s.tp); setValue('positionBefore',s.size); const leg=s.legs.find(l=>l.id===getValue('managedLeg'));
+  if(leg){setValue('previousSL',leg.sl);setValue('previousTP',leg.tp);}
+  if(getValue('adjustType')==='Move SL to Breakeven'){
+    const active=s.legs.filter(l=>l.qty>0);
+    const weight=active.reduce((n,l)=>n+l.qty*num(l.entry.valuePerUnit),0);
+    const basis=weight?active.reduce((n,l)=>n+effectiveEntry(l.entry)*l.qty*num(l.entry.valuePerUnit),0)/weight:s.average;
+    setValue('newSL',leg?effectiveEntry(leg.entry):basis);
+  }
 }
 function renderManagement(){
-  const t=currentTrade(); if(!t) return; const s=currentState(t), e=t.entry||{}, ep=effectiveEntry(e), vpu=knownValuePerUnit(e);
+  const t=currentTrade(); if(!t) return; const s=currentState(t);
+  configureManagementForm();
+  renderEntryPositions(t,s);
   $('mCurrentSL').textContent=fmt(s.sl,8); $('mCurrentTP').textContent=fmt(s.tp,8); $('mCurrentSize').textContent=fmt(s.size,6); $('mPartialPnL').textContent=money(s.partialRealizedPnl);
-  const risk=(s.sl!=null&&ep>0&&s.size>0&&vpu!=null)?Math.abs(ep-s.sl)*s.size*vpu:null, reward=(s.tp!=null&&ep>0&&s.size>0&&vpu!=null)?Math.abs(s.tp-ep)*s.size*vpu:null; $('mCurrentRisk').textContent=moneyOrDash(risk); $('mCurrentRR').textContent=risk!=null&&risk>0&&reward!=null?`1 : ${(reward/risk).toFixed(2)}`:'—';
+  let risk=0,reward=0;
+  for(const l of s.legs.filter(l=>l.qty>0)){
+    const atStop=signedPnl(l.entry.direction,effectiveEntry(l.entry),l.sl,l.qty,l.entry.valuePerUnit);
+    const atTarget=signedPnl(l.entry.direction,effectiveEntry(l.entry),l.tp,l.qty,l.entry.valuePerUnit);
+    risk=risk==null||atStop==null?null:risk+Math.max(0,-atStop);
+    reward=reward==null||atTarget==null?null:reward+Math.max(0,atTarget);
+  }
+  if(s.legs.length>1){
+    if(s.size>0 && s.sl==null) $('mCurrentSL').textContent='Per entry';
+    if(s.size>0 && s.tp==null) $('mCurrentTP').textContent='Per entry';
+  }
+  $('mCurrentRisk').textContent=moneyOrDash(risk); $('mCurrentRR').textContent=risk!=null&&risk>0&&reward!=null?`1 : ${(reward/risk).toFixed(2)}`:'—';
   const timeline=$('managementTimeline'); const arr=t.management||[]; $('eventCount').textContent=`${arr.length} event${arr.length===1?'':'s'}`;
   if(!arr.length){ timeline.innerHTML='<div class="muted" style="font-size:11px;padding:10px 2px">No management adjustments yet. The original entry remains the active trade state.</div>'; }
-  else timeline.innerHTML=arr.map((a,i)=>`<div class="event"><div class="event-index">${i+1}</div><div><h4>${escapeHTML(a.type)}</h4><p>${escapeHTML(a.date||'')} ${escapeHTML(a.time||'')} · market ${fmt(a.marketPrice,8)}</p><p>SL ${fmt(a.previousSL,8)} → <strong>${fmt(a.newSL ?? a.previousSL,8)}</strong> · TP ${fmt(a.previousTP,8)} → <strong>${fmt(a.newTP ?? a.previousTP,8)}</strong></p><p>Position ${fmt(a.positionBefore,6)} → <strong>${fmt(a.positionAfter ?? a.positionBefore,6)}</strong> · partial P/L <span class="money ${num(a.partialRealizedPnl)>=0?'positive':'negative'}">${money(a.partialRealizedPnl)}</span></p>${a.reason?`<p>Reason: ${escapeHTML(a.reason)}</p>`:''}${a.notes?`<p>Notes: ${escapeHTML(a.notes)}</p>`:''}</div><button class="delete-event" data-delete-adj="${a.id}" title="Delete adjustment" ${t.status==='CLOSED'?'disabled':''}>✕</button></div>`).join('');
+  else timeline.innerHTML=arr.map((a,i)=>a.addedEntry?renderAddedEvent(a,i,t):`<div class="event"><div class="event-index">${i+1}</div><div><h4>${escapeHTML(a.type)}${a.legId ? " · Entry "+(s.legs.findIndex(l=>l.id===a.legId)+1) : ""}</h4><p>${escapeHTML(a.date||'')} ${escapeHTML(a.time||'')} · market ${fmt(a.marketPrice,8)}</p><p>SL ${fmt(a.previousSL,8)} → <strong>${fmt(a.newSL ?? a.previousSL,8)}</strong> · TP ${fmt(a.previousTP,8)} → <strong>${fmt(a.newTP ?? a.previousTP,8)}</strong></p><p>Position ${fmt(a.positionBefore,6)} → <strong>${fmt(a.positionAfter ?? a.positionBefore,6)}</strong> · partial P/L <span class="money ${num(a.partialRealizedPnl)>=0?'positive':'negative'}">${money(a.partialRealizedPnl)}</span></p>${a.reason?`<p>Reason: ${escapeHTML(a.reason)}</p>`:''}${a.notes?`<p>Notes: ${escapeHTML(a.notes)}</p>`:''}</div><button class="delete-event" data-delete-adj="${escapeHTML(a.id)}" title="Delete adjustment" ${t.status==='CLOSED'?'disabled':''}>✕</button></div>`).join('');
   $$('[data-delete-adj]').forEach(b=>b.addEventListener('click',()=>deleteAdjustment(b.dataset.deleteAdj)));
   prepareAdjustmentDefaults();
 }
@@ -2315,11 +2553,11 @@ function collectResult(){
 }
 function resultMetrics(t, r=collectResult()){
   const e=t.entry||{}, s=currentState(t), ep=effectiveEntry(e), finalSize=r.finalClosedSize==null?s.size:num(r.finalClosedSize);
-  const autoFinalCalc = r.finalExitPrice!=null ? signedPnl(e.direction,ep,r.finalExitPrice,finalSize,e.valuePerUnit) : null;
+  const autoFinalCalc = r.finalExitPrice!=null ? positionPnl(s,r.finalExitPrice,finalSize) : null;
   const manualFinal=parseNumeric(r.finalLegGrossPnl);
   const finalGross = manualFinal!=null?manualFinal:(finalSize===0?0:autoFinalCalc);
   const pnlKnown=finalGross!=null&&Number.isFinite(Number(finalGross));
-  const partial=s.partialRealizedPnl; const costs=num(e.spreadCost)+num(e.entryCommission)+num(r.exitCommission)+num(r.swapFinancing)+num(r.otherCosts);
+  const partial=s.partialRealizedPnl; const costs=s.addedCosts+num(e.spreadCost)+num(e.entryCommission)+num(r.exitCommission)+num(r.swapFinancing)+num(r.otherCosts);
   const net=pnlKnown?normalizeZero(partial+finalGross-costs):0, initRisk=initialRiskMoney(e), rMult=pnlKnown&&initRisk!=null&&initRisk>0?net/initRisk:null, ret=pnlKnown&&num(e.equityBefore)>0?net/num(e.equityBefore)*100:null;
   let maeDist=null,mfeDist=null;
   if(ep){ if(e.direction==='BUY'){ if(r.lowestPrice!=null) maeDist=Math.max(0,ep-r.lowestPrice); if(r.highestPrice!=null) mfeDist=Math.max(0,r.highestPrice-ep); } else { if(r.highestPrice!=null) maeDist=Math.max(0,r.highestPrice-ep); if(r.lowestPrice!=null) mfeDist=Math.max(0,ep-r.lowestPrice); } }
@@ -2330,22 +2568,42 @@ function resultMetrics(t, r=collectResult()){
   return {finalGross,partial,costs,net,pnlKnown,initRisk,rMult,ret,maeDist,mfeDist,maeMoney,mfeMoney,maeR,mfeR,hold,finalSize};
 }
 function formatDuration(ms){ if(ms==null) return '—'; const mins=Math.floor(ms/60000), d=Math.floor(mins/1440), h=Math.floor((mins%1440)/60), m=mins%60; return `${d?d+'d ':''}${h}h ${m}m`; }
-function validateResult(r,t){ const errors=[]; if(t.status!=='OPEN') errors.push(t.status==='DRAFT'?'Open the trade before closing it.':'This trade is already closed.'); if(!r.exitDate) errors.push('Exit date is required.'); if(!r.exitTime) errors.push('Exit time is required.'); if(!(r.finalExitPrice>0)) errors.push('Final exit price is required.'); if(r.finalClosedSize!=null && r.finalClosedSize<0) errors.push('Final closed size cannot be negative.'); const s=currentState(t),size=r.finalClosedSize==null?s.size:num(r.finalClosedSize),auto=size===0?0:signedPnl(t.entry?.direction,effectiveEntry(t.entry||{}),r.finalExitPrice,size,t.entry?.valuePerUnit); if(parseNumeric(r.finalLegGrossPnl)==null&&auto==null) errors.push('Final leg gross P/L cannot be calculated safely because contract value data is missing. Enter the broker-reported gross P/L before closing the trade.'); return errors; }
+function validateResult(r,t){ const errors=[]; if(t.status!=='OPEN') errors.push(t.status==='DRAFT'?'Open the trade before closing it.':'This trade is already closed.'); if(!r.exitDate) errors.push('Exit date is required.'); if(!r.exitTime) errors.push('Exit time is required.'); if(!(r.finalExitPrice>0)) errors.push('Final exit price is required.'); if(r.finalClosedSize!=null && r.finalClosedSize<0) errors.push('Final closed size cannot be negative.'); const s=currentState(t),size=r.finalClosedSize==null?s.size:num(r.finalClosedSize),auto=positionPnl(s,r.finalExitPrice,size);
+  if(s.legs.length>1 || num(t.entry?.positionSize)>0){
+    if(Math.abs(size-s.size)>sizeTolerance(s.size)) errors.push('Final closed size must equal the remaining position. Record earlier exits in Management.');
+    if([t.entry,...(t.management||[])].some(a=>a.date>r.exitDate || (a.date===r.exitDate && a.time && a.time>r.exitTime)))
+      errors.push('Final exit must be on or after the last management event.');
+  }
+  if(num(r.exitCommission)<0 || num(r.otherCosts)<0) errors.push('Exit commission and other costs cannot be negative.');
+  if(size===0 && num(r.finalLegGrossPnl)!==0) errors.push('All units were closed in Management. Final leg gross P/L must be zero.');
+  if(parseNumeric(r.finalLegGrossPnl)==null&&auto==null) errors.push('Final leg gross P/L cannot be calculated safely because contract value data is missing. Enter the broker-reported gross P/L before closing the trade.'); return errors; }
 function calculateResultPreview(){
   const t=currentTrade(); if(!t) return; const r=collectResult(), m=resultMetrics(t,r);
   $('rNetPnl').textContent=m.pnlKnown?money(m.net):'—'; $('rNetPnl').className=`v ${m.pnlKnown?(m.net>0?'positive':m.net<0?'negative':''):''}`; $('rMultiple').textContent=m.rMult==null?'—':`${m.rMult.toFixed(2)}R`; $('rReturnPct').textContent=m.ret==null?'—':pct(m.ret); $('rHolding').textContent=formatDuration(m.hold);
   $('rMAE').textContent=m.maeDist==null?'—':fmt(m.maeDist,8); $('rMAESub').textContent=m.maeMoney==null?'Maximum adverse excursion':`${money(m.maeMoney)} · ${m.maeR==null?'R unavailable':m.maeR.toFixed(2)+'R'}`;
   $('rMFE').textContent=m.mfeDist==null?'—':fmt(m.mfeDist,8); $('rMFESub').textContent=m.mfeMoney==null?'Maximum favourable excursion':`${money(m.mfeMoney)} · ${m.mfeR==null?'R unavailable':m.mfeR.toFixed(2)+'R'}`;
+  const multi=t.management?.some(a=>a.addedEntry);
+  if(multi){
+    $('rMAESub').textContent+=' · Entry 1';
+    $('rMFESub').textContent+=' · Entry 1';
+  }
   renderTradeSummary(t,r,m);
 }
 function renderTradeSummary(t,r,m){
   const e=t.entry||{}, rr=plannedRR(e); const outcome=!m.pnlKnown?'P/L UNAVAILABLE':m.net>0?'WIN':m.net<0?'LOSS':'BREAKEVEN'; const cls=!m.pnlKnown?'muted':m.net>0?'positive':m.net<0?'negative':'amber';
   const rows=[['Outcome',`<span class="${cls}"><strong>${outcome}</strong></span>`],['Instrument / Direction',`${escapeHTML(e.instrument||'—')} · ${escapeHTML(e.direction||'—')}`],['Initial R:R',rr==null?'—':`1 : ${rr.toFixed(2)}`],['Initial planned risk',moneyOrDash(initialRiskMoney(e))],['Partial realised P/L',money(m.partial)],['Final leg gross P/L',m.finalGross==null?'—':money(m.finalGross)],['Total costs',money(m.costs)],['Net P/L',m.pnlKnown?`<span class="${cls}"><strong>${money(m.net)}</strong></span>`:'—'],['R-Multiple',m.rMult==null?'—':`${m.rMult.toFixed(2)}R`],['MAE / MFE',`${m.maeR==null?'—':m.maeR.toFixed(2)+'R'} / ${m.mfeR==null?'—':m.mfeR.toFixed(2)+'R'}`],['Holding time',formatDuration(m.hold)]];
+  const s=currentState(t);
+  if(s.legs.length>1){
+    for(const [i,l] of s.legs.entries()){
+      rows.push(['Entry '+(i+1),fmt(l.entry.positionSize,6)+' @ '+fmt(effectiveEntry(l.entry),8)+' · '+escapeHTML(l.entry.date||'')+' '+escapeHTML(l.entry.time||'(time unverified)')]);
+    }
+  }
   $('tradeSummaryBody').innerHTML=rows.map(([a,b])=>`<tr><td>${a}</td><td>${b}</td></tr>`).join('');
 }
 function autoFinalLegPnl(){
   const t=currentTrade(); if(!t) return; const s=currentState(t), exit=getNumber('finalExitPrice'); let size=getNumber('finalClosedSize'); if(size==null){ size=s.size; setValue('finalClosedSize',size); }
-  if(exit!=null && size!=null){ const p=signedPnl(t.entry.direction,effectiveEntry(t.entry),exit,size,t.entry.valuePerUnit); if(p!=null) setValue('finalLegGrossPnl',p.toFixed(2)); }
+  const pnl=exit==null || size==null?null:positionPnl(s,exit,size);
+  setValue('finalLegGrossPnl',pnl==null?'':pnl.toFixed(2));
   calculateResultPreview();
 }
 function closeTrade(){
@@ -2566,7 +2824,7 @@ function renderDashboard(){
     $('monthlyBars').innerHTML=monthly.map(r=>{
       const width=Math.max(1,Math.abs(r.net)/maxAbs*100);
       return `<div class="month-bar-row">
-        <span>${escapeHTML(r.label.replace(' ',' '))}</span>
+        <span>${escapeHTML(r.label.replace(' ',' '))}</span>
         <div class="month-bar-track"><div class="month-bar-fill ${r.net>=0?'pos':'neg'}" style="width:${width}%"></div></div>
         <span class="month-bar-value ${r.net>0?'positive':r.net<0?'negative':''}">${money(r.net)}</span>
       </div>`;
@@ -2670,7 +2928,7 @@ function loadTradeIntoUI(){
   refreshTradeNotionLink();
   const map={entryDate:e.date,entryTime:e.time,tradeId:t.id,instrument:e.instrument,assetType:e.assetType||'',direction:e.direction??'',broker:e.broker,accountName:e.accountName,session:e.session||'',strategy:e.strategy,htfBias:e.htfBias||'',entryTimeframe:e.entryTimeframe,plannedEntry:e.plannedEntry,actualEntry:e.actualEntry,initialSL:e.initialSL,initialTP:e.initialTP,equityBefore:e.equityBefore,plannedRiskPct:e.plannedRiskPct,positionSize:e.positionSize,valuePerUnit:e.valuePerUnit,pipSize:e.pipSize,leverage:e.leverage,spreadCost:e.spreadCost??0,entryCommission:e.entryCommission??0,entryTrigger:e.entryTrigger,keyLevel:e.keyLevel,marketCondition:e.marketCondition||'',newsRisk:e.newsRisk,tradeThesis:e.tradeThesis,preTradeNotes:e.preTradeNotes}; Object.entries(map).forEach(([id,v])=>setValue(id,v));
   const n=nowParts(); setValue('adjustDate',n.date); setValue('adjustTime',n.time); const r=t.result||{}; const rmap={exitDate:r.exitDate||n.date,exitTime:r.exitTime||n.time,finalExitPrice:r.finalExitPrice,exitReason:r.exitReason||'',finalClosedSize:r.finalClosedSize,finalLegGrossPnl:r.finalLegGrossPnl,exitCommission:r.exitCommission??0,swapFinancing:r.swapFinancing??0,otherCosts:r.otherCosts??0,equityAfter:r.equityAfter,lowestPrice:r.lowestPrice,highestPrice:r.highestPrice,executionQuality:r.executionQuality,planFollowed:r.planFollowed,primaryMistake:r.primaryMistake,primaryStrength:r.primaryStrength,reviewNotes:r.reviewNotes}; Object.entries(rmap).forEach(([id,v])=>setValue(id,v));
-  updateWorkspaceHeader(); updateStages(); calculateEntryPreview(); renderManagement(); calculateResultPreview(); switchStage(currentStage,false); renderJournal();
+  clearAdjustmentInputs(); updateWorkspaceHeader(); updateStages(); calculateEntryPreview(); renderManagement(); calculateResultPreview(); switchStage(currentStage,false); renderJournal();
   applyTradeLocks(t);
   refreshLegacyTradeEvidence().catch(error=>console.warn('Legacy trade evidence render warning:',error));
 }
@@ -2937,13 +3195,22 @@ function mergeObjectsPreserveExisting(existing={},incoming={}){
 }
 function mergeManagement(existing=[],incoming=[]){
   const out=existing.map(deepClone);
-  incoming.forEach(a=>{
-    const duplicate=out.some(x=>
-      (x.id&&a.id&&x.id===a.id) ||
-      adjustmentFingerprint(x)===adjustmentFingerprint(a)
-    );
-    if(!duplicate) out.push(deepClone(a));
-  });
+  const legIds=new Map();
+  let cursor=0;
+  for(const raw of incoming){
+    const a=deepClone(raw);
+    if(legIds.has(a.legId)) a.legId=legIds.get(a.legId);
+    const index=out.findIndex(x=>(x.id && x.id===a.id) || adjustmentFingerprint(x)===adjustmentFingerprint(a));
+    if(index>=0){
+      if(a.addedEntry) legIds.set(a.id,out[index].id);
+      cursor=Math.max(cursor,index+1);
+      continue;
+    }
+    // Insert unmatched events by recorded date, keeping the incoming sequence on ties.
+    const stamp=x=>(x.date||'')+'T'+(x.time||'');
+    while(cursor<out.length && stamp(out[cursor])<=stamp(a)) cursor++;
+    out.splice(cursor++,0,a);
+  }
   return out;
 }
 function mergeTradeRecord(existing,incoming){
@@ -3117,10 +3384,14 @@ function commitImport(mode){
     if(backup?.ownerId!==cloudRuntime.user.id)return;
     const c=config();
     for(const cur of budgetCurrencies)for(const [day,rate] of Object.entries(backup.rates?.[cur]||{})){
-      if(dated(day)&&finite(rate)&&rate>0)(c.rates[cur]||={})[day]??=rate;
+      if(dated(day)&&finite(rate)&&rate>0){
+        const rates=c.rates[cur] || (c.rates[cur]={});
+        if(rates[day]==null) rates[day]=rate;
+      }
     }
-    for(const [day,value] of Object.entries(backup.marks||{}))if(dated(day)&&finite(value))c.marks[day]??=value;
-    for(const [day,v] of Object.entries(backup.equity||{}))if(dated(day)&&finite(v))(c.equity||={})[day]??=v;
+    for(const [day,value] of Object.entries(backup.marks||{}))if(dated(day)&&finite(value)&&c.marks[day]==null)c.marks[day]=value;
+    if(!c.equity) c.equity={};
+    for(const [day,v] of Object.entries(backup.equity||{}))if(dated(day)&&finite(v)&&c.equity[day]==null)c.equity[day]=v;
     for(const r of Array.isArray(backup.ranges)?backup.ranges:[])if(dated(r?.from)&&dated(r?.to)&&r.from<=r.to&&!c.ranges.some(x=>x.from===r.from&&x.to===r.to))c.ranges.push({from:r.from,to:r.to});
     if(!c.currency&&budgetCurrencies.includes(backup.currency))c.currency=backup.currency;
     storeConfig(c);
@@ -3222,7 +3493,9 @@ $$('.stage').forEach(b=>b.addEventListener('click',()=>switchStage(Number(b.data
 $('saveDraftBtn').addEventListener('click',()=>{ if(saveEntryToModel('DRAFT')) toast('Draft saved','The trade remains editable and has not been marked open.'); });
 $('openTradeBtn').addEventListener('click',()=>{ if(saveEntryToModel('OPEN')){ currentView='OPEN'; currentStage=2; showTradeShell(); loadTradeIntoUI(); switchStage(2,false); renderJournal(); toast('Trade moved to Waiting for Management','The original entry is locked. The linked Notion trade note remains available throughout management and results.'); } });
 $('addAdjustmentBtn').addEventListener('click',addAdjustment); $('closeTradeBtn').addEventListener('click',closeTrade);
-$('adjustType').addEventListener('change',()=>{ ['newSL','newTP','positionAfter','partialExitPrice','partialRealizedPnl'].forEach(id=>setValue(id,'')); prepareAdjustmentDefaults(); autoPartialPnl(); }); ['positionAfter','partialExitPrice'].forEach(id=>$(id).addEventListener('input',autoPartialPnl));
+initializeAddedEntryForm();
+$('managedLeg').addEventListener('change',()=>{ prepareAdjustmentDefaults(); autoPartialPnl(); });
+$('adjustType').addEventListener('change',()=>{ hideValidation('adjustValidation'); configureManagementForm(true); ['newSL','newTP','positionAfter','partialExitPrice','partialRealizedPnl'].forEach(id=>setValue(id,'')); prepareAdjustmentDefaults(); autoPartialPnl(); }); ['positionAfter','partialExitPrice'].forEach(id=>$(id).addEventListener('input',autoPartialPnl));
 ['plannedEntry','actualEntry','initialSL','initialTP','equityBefore','plannedRiskPct','positionSize','valuePerUnit','pipSize','direction'].forEach(id=>$(id).addEventListener('input',calculateEntryPreview)); $('direction').addEventListener('change',calculateEntryPreview);
 ['finalExitPrice','finalClosedSize'].forEach(id=>$(id).addEventListener('input',autoFinalLegPnl)); ['finalLegGrossPnl','exitCommission','swapFinancing','otherCosts','equityAfter','lowestPrice','highestPrice','exitDate','exitTime'].forEach(id=>$(id).addEventListener('input',calculateResultPreview));
 
@@ -3356,3 +3629,7 @@ initializeModule();
 </script>
 </body>
 </html>
+
+
+
+
