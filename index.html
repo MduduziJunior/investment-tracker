@@ -1,4 +1,41 @@
 <!DOCTYPE html>
+<!--
+UNIFIER UPDATE REGISTER | 2026-12-07 | ready for local review
+Target: investment-tracker/index.html. This module uses the five existing module
+pages, shared Supabase configuration and the current authenticated session.
+
+Repair register coverage
+R-01 and R-06: Display funding links using transaction currency and recorded FX.
+Bank postings and account balances are maintained by Budgeting.
+R-02: Display the reconciled investment carrying amount separately from returns.
+Month-end entries, their offset and the audit trail are maintained by the source ledgers.
+R-03 to R-05: Preserve the existing shared sync engine and revision checks.
+R-07 and R-08: Respect the settled CFD balance rule. The zero-value current asset
+row belongs to the Budgeting statement.
+R-09 to R-11: Budgeting owns household statements, loans, mirror accounts and
+manual asset matching. Household and investment totals have different scopes.
+R-12 and R-13: Use ETF ledger and price data for the investment summary.
+Lot accounting, order validation and price retrieval belong to ETF Portfolio.
+R-14: Show Cash Savings separately from ETF reserve. Count interest as earnings.
+R-15: Sibonelo policy remains open in Cash Savings.
+R-16 to R-18: Read posted project capital and reversals. Preserve the register
+and its reports in JSON. Project accounting and manual asset matching stay in
+Projects and Budgeting.
+R-19 and R-20: Show per-module funding, NTD totals, historical returns and
+monthly capital flows. Keep unknown rates and undefined returns visible.
+R-21: Preserve CFD evidence references. Private evidence file contents remain in
+Supabase Storage. CFD Journal owns the trade and attachment workflows.
+R-22 and R-23: Local checks cover sync edge cases. Prolonged live use, offline
+recovery on multiple devices, live row-level security and account isolation
+still require deployment testing.
+R-24: Browser checks cover same-owner Projects backup/restore, repeat imports,
+conflicting copies, rejecting a foreign owner and malformed period history.
+Live full-system recovery including private evidence remains open.
+R-25: Direct ChatGPT integration is a separate open feature.
+
+UN-01 through UN-11: individual descriptions unavailable in the recovered
+master index. Exact reference mapping remains pending the original text.
+-->
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -424,20 +461,20 @@
       </div>
 
       <section class="metrics" aria-label="Portfolio totals">
-        <article class="metric"><span>Tracked investment value</span><strong id="totalNetWorth">NT$0</strong><small>ETF + CFD + Cash Savings</small></article>
+        <article class="metric"><span>Tracked investment value</span><strong id="totalNetWorth">NT$0</strong><small id="reconciledInvestmentValue">ETF + CFD + Cash Savings</small></article>
         <article class="metric"><span>Total contributed</span><strong id="totalContributed">NT$0</strong><small>Net capital committed</small></article>
         <article class="metric"><span>Investment profit / loss</span><strong id="totalProfitLoss">NT$0</strong><small>ETF and CFD performance · savings FX shown separately</small></article>
         <article class="metric"><span>ETF + CFD ROI</span><strong id="overallRoi">0.00%</strong><small>ETF and CFD profit ÷ their net contributions</small></article>
       </section>
 
       <div class="section-heading">
-        <div><h3>Cloud & Data Control Center</h3><p>One control point for all investment sections and whole-app JSON backups.</p></div>
+        <div><h3>Cloud & Data Control Center</h3><p>Manage cloud sync and JSON backups for the five modules and dashboard history.</p></div>
       </div>
 
       <section class="panel data-grid">
         <div>
           <strong>Authenticated Cloud Data</strong>
-          <p class="data-note">Load, save, export or import ETF, CFD, Cash Savings, Budgeting and Unified history from here. Imported module entries are merged back into the section-specific local ledgers and then synchronized to the authenticated Supabase user.</p>
+          <p class="data-note">Load, save, export or import ETF, CFD, Cash Savings, Budgeting, Projects and Unified history here. Imported module entries are merged back into the section-specific local ledgers and then synchronized to the authenticated Supabase user.</p>
           <div class="data-actions">
             <button id="loadCloudButton" class="action-btn primary" type="button">Load All from Cloud</button>
             <button id="saveCloudButton" class="action-btn" type="button">Save All to Cloud</button>
@@ -486,7 +523,7 @@
           <span class="open-module">Enter Budgeting →</span>
         </a>
         <a class="module-card" href="./modules/projects/index.html" aria-label="Open Projects">
-          <h4>Projects</h4><div class="subvalue">Register a commercial project or open its dashboard and books.</div>
+          <h4>Projects</h4><div class="subvalue">Register a commercial project or open its dashboard and books.</div><div id="projectFundingStatus" class="subvalue"></div>
           <span class="open-module">Enter Projects →</span>
         </a>
       </section>
@@ -499,10 +536,10 @@
       </div>
 
       <section class="analysis-metrics">
-        <article id="momGrowthCard" class="metric"><span>MoM net-worth growth</span><strong id="momGrowth">—</strong><small id="momGrowthNote">Needs a previous month</small></article>
+        <article id="momGrowthCard" class="metric"><span>Monthly investment value growth</span><strong id="momGrowth">—</strong><small id="momGrowthNote">Needs a previous month</small></article>
         <article id="adjustedGrowthCard" class="metric"><span>Contribution-adjusted growth</span><strong id="adjustedGrowth">—</strong><small>Removes recorded net capital flow</small></article>
         <article id="ytdGrowthCard" class="metric"><span>YTD adjusted growth</span><strong id="ytdGrowth">—</strong><small>Compounded monthly growth excluding recorded net capital flow</small></article>
-        <article class="metric"><span>Previous month net worth</span><strong id="previousMonthValue">—</strong><small id="previousMonthLabel">No previous snapshot</small></article>
+        <article class="metric"><span>Previous month investment value</span><strong id="previousMonthValue">—</strong><small id="previousMonthLabel">No previous snapshot</small></article>
         <article class="metric"><span>Best month</span><strong id="bestMonth">—</strong><small id="bestMonthNote">Growth history not available</small></article>
         <article class="metric"><span>Worst month</span><strong id="worstMonth">—</strong><small id="worstMonthNote">Growth history not available</small></article>
         <article class="metric"><span>Active-period deposits</span><strong id="monthDeposits">NT$0</strong><small id="monthDepositsNote">Recorded across all sections</small></article>
@@ -515,7 +552,7 @@
 
       <section class="charts">
         <article class="chart-card">
-          <h4>Total Portfolio Net Worth</h4>
+          <h4>Tracked Investment Value</h4>
           <p>Month-end/provisional total value in NTD.</p>
           <div class="chart-wrap"><canvas id="netWorthChart"></canvas></div>
           <div id="netWorthEmpty" class="chart-empty"></div>
@@ -544,7 +581,7 @@
       </section>
 
       <div class="section-heading">
-        <div><h3>Monthly Comparison Table</h3><p>Latest 24 months when available.</p></div>
+        <div><h3>Monthly Comparison Table</h3><p>Up to 24 months. P/L and ROI here include ETF, CFD and Cash Savings. The dashboard ROI above covers ETF and CFD.</p></div>
       </div>
 
       <div class="table-wrap">
@@ -567,10 +604,10 @@
           </tbody>
         </table>
       </div>
-      <p class="data-note">Monthly labels: <strong>*</strong> = active provisional accounting period; <strong>~</strong> = reconstructed historical estimate. Calculation-v2 Supabase snapshots replace estimates whenever available; older v1 snapshots are retained in cloud but ignored by the corrected analysis engine.</p>
+      <p class="data-note">Monthly labels: <strong>*</strong> = active provisional accounting period; <strong>~</strong> = reconstructed historical estimate. Saved version 4 snapshots take precedence over reconstructed months. Estimates use the available dated prices and rates. Growth requires two consecutive months.</p>
 
       <div class="empty-note">
-        During this migration stage the Unified Dashboard reads the existing username-scoped local ledgers for ETF, CFD and Cash Savings, then mirrors complete module states to the authenticated Supabase user. As each standalone section is upgraded, the same cloud contract will replace the compatibility bridge without changing the dashboard structure.
+        Investment history covers ETF, CFD and Cash Savings. For household assets, debts and bank balances, open Budgeting → Statements &amp; Net Worth. The unified JSON backup includes the Projects register when available on this device.
       </div>
       <p class="footer">Aurum Imperium · Unified Investment Tracker · Reporting currency: NTD (TWD)</p>
     </main>
@@ -589,7 +626,4049 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./shared/supabase-config.js"></script>
-  <script src="./shared/aurum-cloud.js"></script>
+  <script data-included="shared/aurum-cloud.js">
+(() => {
+  "use strict";
+
+  /*
+   * ============================================================
+   * AURUM IMPERIUM INVESTMENT TRACKER
+   * SHARED CLOUD ENGINE
+   * ============================================================
+   *
+   * Responsibilities:
+   *
+   * - Initialise Supabase
+   * - Authentication/session access
+   * - Profile loading
+   * - Per-device identity
+   * - Module state cloud save/load
+   * - Record-level save/load
+   * - localStorage offline cache
+   * - Offline write queue
+   * - Automatic reconnect sync
+   * - Revision/conflict protection
+   * - Module settings
+   * - Monthly/quarterly/yearly snapshots
+   * - Schema compatibility
+   * - Cloud backup foundation
+   * - Sync diagnostics
+   * - Future module compatibility
+   *
+   * IMPORTANT:
+   *
+   * This file contains NO Supabase credentials.
+   * Credentials live in:
+   *
+   * shared/supabase-config.js
+   *
+   * ============================================================
+   */
+
+
+  // ============================================================
+  // CONFIGURATION
+  // ============================================================
+
+  const CONFIG = window.AURUM_SUPABASE_CONFIG;
+
+  if (!CONFIG) {
+    throw new Error(
+      "Aurum Cloud: supabase-config.js must load before aurum-cloud.js"
+    );
+  }
+
+
+  // ============================================================
+  // INTERNAL STATE
+  // ============================================================
+
+  const INTERNAL = {
+
+    client: null,
+
+    initialized: false,
+    initializing: null,
+
+    session: null,
+    user: null,
+    profile: null,
+
+    deviceId: null,
+
+    online:
+      typeof navigator === "undefined"
+        ? true
+        : navigator.onLine !== false,
+
+    syncing: false,
+
+    lastSync: null,
+    lastError: null,
+
+    authSubscription: null,
+
+    listenersAttached: false,
+
+    autoSaveTimers: new Map()
+
+  };
+
+
+  // ============================================================
+  // GENERAL UTILITIES
+  // ============================================================
+
+  function nowISO() {
+    return new Date().toISOString();
+  }
+
+
+  function safeParse(value, fallback = null) {
+
+    if (
+      value === null ||
+      value === undefined ||
+      value === ""
+    ) {
+      return fallback;
+    }
+
+    try {
+      return JSON.parse(value);
+    } catch {
+      return fallback;
+    }
+
+  }
+
+
+  function clone(value) {
+
+    if (value === undefined) {
+      return undefined;
+    }
+
+    if (
+      typeof structuredClone === "function"
+    ) {
+      try {
+        return structuredClone(value);
+      } catch {
+        // Fall through.
+      }
+    }
+
+    return JSON.parse(
+      JSON.stringify(value)
+    );
+
+  }
+
+
+  function randomId(prefix = "id") {
+
+    if (
+      window.crypto &&
+      typeof window.crypto.randomUUID === "function"
+    ) {
+      return `${prefix}_${window.crypto.randomUUID()}`;
+    }
+
+    return (
+      prefix +
+      "_" +
+      Date.now().toString(36) +
+      "_" +
+      Math.random()
+        .toString(36)
+        .slice(2, 12)
+    );
+
+  }
+
+
+  function cleanText(value) {
+
+    return String(value ?? "")
+      .trim();
+
+  }
+
+
+  function requireText(value, name) {
+
+    const result = cleanText(value);
+
+    if (!result) {
+      throw new Error(
+        `Aurum Cloud: ${name} is required.`
+      );
+    }
+
+    return result;
+
+  }
+
+
+  function isNetworkError(error) {
+
+    if (!error) {
+      return false;
+    }
+
+    if (
+      typeof navigator !== "undefined" &&
+      navigator.onLine === false
+    ) {
+      return true;
+    }
+
+    const message =
+      String(
+        error.message ||
+        error.error_description ||
+        error
+      ).toLowerCase();
+
+    return (
+      message.includes("failed to fetch") ||
+      message.includes("networkerror") ||
+      message.includes("network error") ||
+      message.includes("load failed") ||
+      message.includes("fetch failed") ||
+      message.includes("connection")
+    );
+
+  }
+
+
+  function isRevisionConflict(error) {
+
+    if (!error) {
+      return false;
+    }
+
+    const message =
+      String(
+        error.message ||
+        error.details ||
+        error
+      );
+
+    return message.includes(
+      "REVISION_CONFLICT"
+    );
+
+  }
+
+
+  function normaliseSupabaseRow(data) {
+
+    if (!data) {
+      return null;
+    }
+
+    if (Array.isArray(data)) {
+      return data[0] || null;
+    }
+
+    return data;
+
+  }
+
+
+  function getSupabaseSDK() {
+
+    if (
+      !window.supabase ||
+      typeof window.supabase.createClient !== "function"
+    ) {
+      throw new Error(
+        "Aurum Cloud: Supabase JavaScript library is not loaded."
+      );
+    }
+
+    return window.supabase;
+
+  }
+
+
+  // ============================================================
+  // LOCAL STORAGE HELPERS
+  // ============================================================
+
+  function safeLocalGet(key) {
+
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+
+  }
+
+
+  function safeLocalSet(
+    key,
+    value
+  ) {
+
+    try {
+
+      localStorage.setItem(
+        key,
+        value
+      );
+
+      return true;
+
+    } catch (error) {
+
+      INTERNAL.lastError = error;
+
+      emit(
+        "local-storage-error",
+        {
+          key,
+          error: String(
+            error?.message || error
+          )
+        }
+      );
+
+      return false;
+
+    }
+
+  }
+
+
+  function safeLocalRemove(key) {
+
+    try {
+      localStorage.removeItem(key);
+      return true;
+    } catch {
+      return false;
+    }
+
+  }
+
+
+  // ============================================================
+  // DEVICE IDENTITY
+  // ============================================================
+
+  function getDeviceId() {
+
+    if (INTERNAL.deviceId) {
+      return INTERNAL.deviceId;
+    }
+
+    let deviceId =
+      safeLocalGet(
+        CONFIG.LOCAL_KEYS.DEVICE_ID
+      );
+
+    if (!deviceId) {
+
+      deviceId =
+        randomId("device");
+
+      safeLocalSet(
+        CONFIG.LOCAL_KEYS.DEVICE_ID,
+        deviceId
+      );
+
+    }
+
+    INTERNAL.deviceId =
+      deviceId;
+
+    return deviceId;
+
+  }
+
+
+  function getDeviceMetadata() {
+
+    return {
+
+      device_id:
+        getDeviceId(),
+
+      platform:
+        navigator.platform || null,
+
+      browser:
+        navigator.userAgent || null,
+
+      app_version:
+        CONFIG.APP_VERSION,
+
+      supported_schema_versions: {
+        app:
+          CONFIG.APP_SCHEMA_VERSION,
+        contract:
+          CONFIG.CLOUD_CONTRACT_VERSION
+      },
+
+      capabilities: {
+        localStorage: true,
+        online:
+          navigator.onLine !== false,
+        storageEvidence: true,
+        offlineQueue: true,
+        revisionProtection: true
+      },
+
+      metadata: {
+        language:
+          navigator.language || null
+      },
+
+      last_seen_at:
+        nowISO()
+
+    };
+
+  }
+
+
+  // ============================================================
+  // USER-SCOPED LOCAL CACHE KEYS
+  // ============================================================
+
+  function requireUserId() {
+
+    const id =
+      INTERNAL.user?.id;
+
+    if (!id) {
+      throw new Error(
+        "Aurum Cloud: authenticated user required."
+      );
+    }
+
+    return id;
+
+  }
+
+
+  function moduleCacheKey(
+    userId,
+    moduleName
+  ) {
+
+    return (
+      `${CONFIG.LOCAL_PREFIX}` +
+      `:module:${userId}:${moduleName}`
+    );
+
+  }
+
+
+  function recordCacheKey(
+    userId,
+    moduleName,
+    recordType,
+    recordId
+  ) {
+
+    return (
+      `${CONFIG.LOCAL_PREFIX}` +
+      `:record:${userId}` +
+      `:${moduleName}` +
+      `:${recordType}` +
+      `:${recordId}`
+    );
+
+  }
+
+
+  function recordIndexKey(
+    userId,
+    moduleName,
+    recordType
+  ) {
+
+    return (
+      `${CONFIG.LOCAL_PREFIX}` +
+      `:record-index:${userId}` +
+      `:${moduleName}` +
+      `:${recordType}`
+    );
+
+  }
+
+
+  function queueKey(userId) {
+
+    return (
+      `${CONFIG.LOCAL_KEYS.SYNC_QUEUE}` +
+      `:${userId}`
+    );
+
+  }
+
+
+  function lastSyncKey(userId) {
+
+    return (
+      `${CONFIG.LOCAL_KEYS.LAST_SYNC}` +
+      `:${userId}`
+    );
+
+  }
+
+
+  // ============================================================
+  // EVENT SYSTEM
+  // ============================================================
+
+  function getQueueLength() {
+
+    if (!INTERNAL.user?.id) {
+      return 0;
+    }
+
+    return getQueue(
+      INTERNAL.user.id
+    ).length;
+
+  }
+
+
+  function getStatus() {
+
+    return {
+
+      initialized:
+        INTERNAL.initialized,
+
+      online:
+        INTERNAL.online,
+
+      authenticated:
+        Boolean(
+          INTERNAL.user?.id
+        ),
+
+      userId:
+        INTERNAL.user?.id || null,
+
+      username:
+        INTERNAL.profile?.username || null,
+
+      deviceId:
+        getDeviceId(),
+
+      syncing:
+        INTERNAL.syncing,
+
+      queuedChanges:
+        getQueueLength(),
+
+      lastSync:
+        INTERNAL.lastSync,
+
+      lastError:
+        INTERNAL.lastError
+          ? String(
+              INTERNAL.lastError.message ||
+              INTERNAL.lastError
+            )
+          : null
+
+    };
+
+  }
+
+
+  function emit(
+    type,
+    detail = {}
+  ) {
+
+    const payload = {
+      ...getStatus(),
+      ...detail
+    };
+
+    try {
+
+      window.dispatchEvent(
+        new CustomEvent(
+          `aurum-cloud:${type}`,
+          {
+            detail: payload
+          }
+        )
+      );
+
+    } catch {
+      // Ignore UI event failures.
+    }
+
+  }
+
+
+  // ============================================================
+  // MODULE LOCAL CACHE
+  // ============================================================
+
+  function readModuleCache(
+    userId,
+    moduleName
+  ) {
+
+    return safeParse(
+      safeLocalGet(
+        moduleCacheKey(
+          userId,
+          moduleName
+        )
+      ),
+      null
+    );
+
+  }
+
+
+  function writeModuleCache(
+    userId,
+    moduleName,
+    envelope
+  ) {
+
+    return safeLocalSet(
+      moduleCacheKey(
+        userId,
+        moduleName
+      ),
+      JSON.stringify(
+        envelope
+      )
+    );
+
+  }
+
+
+  // ============================================================
+  // RECORD LOCAL CACHE
+  // ============================================================
+
+  function readRecordIndex(
+    userId,
+    moduleName,
+    recordType
+  ) {
+
+    return safeParse(
+      safeLocalGet(
+        recordIndexKey(
+          userId,
+          moduleName,
+          recordType
+        )
+      ),
+      []
+    ) || [];
+
+  }
+
+
+  function writeRecordIndex(
+    userId,
+    moduleName,
+    recordType,
+    ids
+  ) {
+
+    return safeLocalSet(
+      recordIndexKey(
+        userId,
+        moduleName,
+        recordType
+      ),
+      JSON.stringify(
+        Array.from(
+          new Set(ids)
+        )
+      )
+    );
+
+  }
+
+
+  function writeRecordCache(
+    userId,
+    moduleName,
+    recordType,
+    recordId,
+    envelope
+  ) {
+
+    safeLocalSet(
+      recordCacheKey(
+        userId,
+        moduleName,
+        recordType,
+        recordId
+      ),
+      JSON.stringify(
+        envelope
+      )
+    );
+
+
+    const index =
+      readRecordIndex(
+        userId,
+        moduleName,
+        recordType
+      );
+
+
+    if (
+      !index.includes(recordId)
+    ) {
+
+      index.push(recordId);
+
+      writeRecordIndex(
+        userId,
+        moduleName,
+        recordType,
+        index
+      );
+
+    }
+
+  }
+
+
+  function readRecordCache(
+    userId,
+    moduleName,
+    recordType,
+    recordId
+  ) {
+
+    return safeParse(
+      safeLocalGet(
+        recordCacheKey(
+          userId,
+          moduleName,
+          recordType,
+          recordId
+        )
+      ),
+      null
+    );
+
+  }
+
+
+  // ============================================================
+  // OFFLINE QUEUE
+  // ============================================================
+
+  function getQueue(userId) {
+
+    return safeParse(
+      safeLocalGet(
+        queueKey(userId)
+      ),
+      []
+    ) || [];
+
+  }
+
+
+  function saveQueue(
+    userId,
+    queue
+  ) {
+
+    if (!safeLocalSet(queueKey(userId), JSON.stringify(queue))) throw Error("Device storage could not retain the pending sync queue.");
+
+    emit(
+      "queue-changed",
+      {
+        queuedChanges:
+          queue.length
+      }
+    );
+
+  }
+
+
+  function operationIdentity(op) {
+
+    switch (op.kind) {
+
+      case "module-state":
+        return (
+          `module-state:` +
+          `${op.moduleName}`
+        );
+
+      case "module-record":
+        return (
+          `module-record:` +
+          `${op.moduleName}:` +
+          `${op.recordType}:` +
+          `${op.recordId}`
+        );
+
+      case "setting":
+        return (
+          `setting:` +
+          `${op.moduleName}:` +
+          `${op.settingKey}`
+        );
+
+      case "snapshot":
+        return (
+          `snapshot:` +
+          `${op.moduleName}:` +
+          `${op.periodType}:` +
+          `${op.periodStart}:` +
+          `${op.periodEnd}:` +
+          `${op.snapshotType}:` +
+          `${op.reportingCurrency}:` +
+          `${op.calculationVersion}`
+        );
+
+      default:
+        return op.id;
+
+    }
+
+  }
+
+
+  function enqueueOperation(op) {
+
+    const userId =
+      requireUserId();
+
+    const queue =
+      getQueue(userId);
+
+    const identity =
+      operationIdentity(op);
+
+
+    const existingIndex =
+      queue.findIndex(
+        item =>
+          operationIdentity(item) ===
+          identity
+      );
+
+
+    if (existingIndex >= 0) {
+
+      const previous =
+        queue[existingIndex];
+
+      /*
+       * Keep the ORIGINAL expected revision.
+       *
+       * Example:
+       *
+       * Cloud revision = 5
+       *
+       * Offline edit A
+       * Offline edit B
+       * Offline edit C
+       *
+       * All three edits still descend from cloud revision 5.
+       */
+
+      queue[existingIndex] = {
+
+        ...previous,
+        ...clone(op),
+        editToken: randomId("edit"),
+
+        id:
+          previous.id,
+
+        expectedRevision:
+          previous.expectedRevision,
+
+        queuedAt:
+          previous.queuedAt,
+
+        updatedAt:
+          nowISO()
+
+      };
+
+    } else {
+
+      queue.push({
+
+        id:
+          randomId("sync"),
+
+        userId,
+
+        queuedAt:
+          nowISO(),
+
+        attempts: 0,
+        editToken: randomId("edit"),
+
+        ...clone(op)
+
+      });
+
+    }
+
+
+    saveQueue(
+      userId,
+      queue
+    );
+
+    return queue.length;
+
+  }
+
+
+  // ============================================================
+  // SUPABASE CLIENT INITIALISATION
+  // ============================================================
+
+  async function initialize() {
+
+    if (
+      INTERNAL.initialized
+    ) {
+      return API;
+    }
+
+
+    if (
+      INTERNAL.initializing
+    ) {
+      return INTERNAL.initializing;
+    }
+
+
+    INTERNAL.initializing =
+      (async () => {
+
+        const validation =
+          typeof window
+            .AURUM_VALIDATE_SUPABASE_CONFIG ===
+          "function"
+            ? window
+                .AURUM_VALIDATE_SUPABASE_CONFIG()
+            : {
+                valid: true,
+                errors: []
+              };
+
+
+        if (!validation.valid) {
+
+          throw new Error(
+            validation.errors.join(" ")
+          );
+
+        }
+
+
+        const sdk =
+          getSupabaseSDK();
+
+
+        INTERNAL.client =
+          sdk.createClient(
+            CONFIG.SUPABASE_URL,
+            CONFIG.SUPABASE_PUBLISHABLE_KEY,
+            {
+              auth: {
+
+                persistSession: true,
+
+                autoRefreshToken: true,
+
+                detectSessionInUrl: true,
+
+                storageKey:
+                  `${CONFIG.LOCAL_PREFIX}_auth`
+
+              }
+            }
+          );
+
+
+        const {
+          data,
+          error
+        } =
+          await INTERNAL.client
+            .auth
+            .getSession();
+
+
+        if (error) {
+          throw error;
+        }
+
+
+        INTERNAL.session =
+          data?.session || null;
+
+        INTERNAL.user =
+          data?.session?.user || null;
+
+
+        INTERNAL.lastSync =
+          INTERNAL.user?.id
+            ? safeLocalGet(
+                lastSyncKey(
+                  INTERNAL.user.id
+                )
+              )
+            : null;
+
+
+        attachBrowserListeners();
+
+        attachAuthListener();
+
+
+        INTERNAL.initialized = true;
+
+
+        if (
+          INTERNAL.user?.id
+        ) {
+
+          await loadProfile()
+            .catch(() => null);
+
+          await registerInstallation()
+            .catch(() => null);
+
+        }
+
+
+        emit(
+          "ready"
+        );
+
+
+        if (
+          INTERNAL.online &&
+          INTERNAL.user?.id
+        ) {
+
+          setTimeout(
+            () => {
+              flushQueue()
+                .catch(() => null);
+            },
+            0
+          );
+
+        }
+
+
+        return API;
+
+      })();
+
+
+    try {
+
+      return await
+        INTERNAL.initializing;
+
+    } finally {
+
+      INTERNAL.initializing =
+        null;
+
+    }
+
+  }
+
+
+  function requireClient() {
+
+    if (!INTERNAL.client) {
+
+      throw new Error(
+        "Aurum Cloud has not been initialised."
+      );
+
+    }
+
+    return INTERNAL.client;
+
+  }
+
+
+  // ============================================================
+  // AUTH STATE
+  // ============================================================
+
+  function attachAuthListener() {
+
+    if (
+      INTERNAL.authSubscription
+    ) {
+      return;
+    }
+
+
+    const client =
+      requireClient();
+
+
+    const result =
+      client.auth
+        .onAuthStateChange(
+          (
+            event,
+            session
+          ) => {
+
+            /*
+             * Supabase recommends avoiding complex awaited
+             * Supabase calls directly inside this callback.
+             */
+
+            setTimeout(
+              async () => {
+
+                INTERNAL.session =
+                  session || null;
+
+                INTERNAL.user =
+                  session?.user || null;
+
+                INTERNAL.profile =
+                  null;
+
+
+                if (
+                  INTERNAL.user?.id
+                ) {
+
+                  INTERNAL.lastSync =
+                    safeLocalGet(
+                      lastSyncKey(
+                        INTERNAL.user.id
+                      )
+                    );
+
+
+                  await loadProfile()
+                    .catch(() => null);
+
+                  await registerInstallation()
+                    .catch(() => null);
+
+
+                  if (
+                    INTERNAL.online
+                  ) {
+
+                    flushQueue()
+                      .catch(() => null);
+
+                  }
+
+                }
+
+
+                emit(
+                  "auth-changed",
+                  {
+                    authEvent:
+                      event
+                  }
+                );
+
+              },
+              0
+            );
+
+          }
+        );
+
+
+    INTERNAL.authSubscription =
+      result?.data?.subscription ||
+      null;
+
+  }
+
+
+  // ============================================================
+  // BROWSER ONLINE / OFFLINE EVENTS
+  // ============================================================
+
+  function attachBrowserListeners() {
+
+    if (
+      INTERNAL.listenersAttached
+    ) {
+      return;
+    }
+
+
+    window.addEventListener(
+      "online",
+      () => {
+
+        INTERNAL.online = true;
+
+        emit(
+          "online"
+        );
+
+
+        if (
+          INTERNAL.user?.id
+        ) {
+
+          flushQueue()
+            .catch(
+              error => {
+                INTERNAL.lastError =
+                  error;
+
+                emit(
+                  "sync-error",
+                  {
+                    error:
+                      String(
+                        error?.message ||
+                        error
+                      )
+                  }
+                );
+              }
+            );
+
+        }
+
+      }
+    );
+
+
+    window.addEventListener(
+      "offline",
+      () => {
+
+        INTERNAL.online =
+          false;
+
+        emit(
+          "offline"
+        );
+
+      }
+    );
+
+
+    INTERNAL.listenersAttached =
+      true;
+
+  }
+
+
+  // ============================================================
+  // AUTH API
+  // ============================================================
+
+  async function signUp({
+    email,
+    password,
+    username,
+    displayName
+  }) {
+
+    await initialize();
+
+
+    email =
+      requireText(
+        email,
+        "email"
+      );
+
+    password =
+      requireText(
+        password,
+        "password"
+      );
+
+    username =
+      requireText(
+        username,
+        "username"
+      );
+
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .auth
+        .signUp({
+
+          email,
+
+          password,
+
+          options: {
+
+            data: {
+
+              username,
+
+              display_name:
+                cleanText(
+                  displayName
+                ) || username
+
+            }
+
+          }
+
+        });
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    return data;
+
+  }
+
+
+  async function signIn({
+    email,
+    password
+  }) {
+
+    await initialize();
+
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .auth
+        .signInWithPassword({
+
+          email:
+            requireText(
+              email,
+              "email"
+            ),
+
+          password:
+            requireText(
+              password,
+              "password"
+            )
+
+        });
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    return data;
+
+  }
+
+
+  async function signOut() {
+
+    await initialize();
+
+
+    const {
+      error
+    } =
+      await INTERNAL.client
+        .auth
+        .signOut({
+          scope: "local"
+        });
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    INTERNAL.session =
+      null;
+
+    INTERNAL.user =
+      null;
+
+    INTERNAL.profile =
+      null;
+
+    INTERNAL.lastSync =
+      null;
+
+
+    emit(
+      "signed-out"
+    );
+
+
+    return true;
+
+  }
+
+
+  function getSession() {
+    return INTERNAL.session;
+  }
+
+
+  function getUser() {
+    return INTERNAL.user;
+  }
+
+
+  // ============================================================
+  // PROFILE
+  // ============================================================
+
+  async function loadProfile() {
+
+    await initialize();
+
+
+    const userId =
+      requireUserId();
+
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .from(
+          CONFIG.TABLES.PROFILE
+        )
+        .select("*")
+        .eq(
+          "user_id",
+          userId
+        )
+        .maybeSingle();
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    if (data) {
+
+      INTERNAL.profile =
+        data;
+
+      emit(
+        "profile-loaded"
+      );
+
+      return clone(data);
+
+    }
+
+
+    /*
+     * Normally the database signup trigger creates this row.
+     *
+     * This is only a safety fallback.
+     */
+
+    const username =
+      INTERNAL.user
+        ?.user_metadata
+        ?.username ||
+      `user_${userId.slice(0, 8)}`;
+
+
+    const displayName =
+      INTERNAL.user
+        ?.user_metadata
+        ?.display_name ||
+      username;
+
+
+    const {
+      data: created,
+      error: createError
+    } =
+      await INTERNAL.client
+        .from(
+          CONFIG.TABLES.PROFILE
+        )
+        .upsert(
+          {
+            user_id:
+              userId,
+
+            username,
+
+            display_name:
+              displayName
+          },
+          {
+            onConflict:
+              "user_id"
+          }
+        )
+        .select("*")
+        .single();
+
+
+    if (createError) {
+      throw createError;
+    }
+
+
+    INTERNAL.profile =
+      created;
+
+
+    return clone(created);
+
+  }
+
+
+  function getProfile() {
+    return clone(
+      INTERNAL.profile
+    );
+  }
+
+
+  // ============================================================
+  // CLIENT INSTALLATION
+  // ============================================================
+
+  async function registerInstallation() {
+
+    await initialize();
+
+
+    const userId =
+      requireUserId();
+
+
+    if (!INTERNAL.online) {
+      return null;
+    }
+
+
+    const metadata =
+      getDeviceMetadata();
+
+
+    const row = {
+
+      user_id:
+        userId,
+
+      ...metadata
+
+    };
+
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .from(
+          CONFIG.TABLES
+            .CLIENT_INSTALLATIONS
+        )
+        .upsert(
+          row,
+          {
+            onConflict:
+              "user_id,device_id"
+          }
+        )
+        .select("*")
+        .single();
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    return data;
+
+  }
+
+
+  // ============================================================
+  // SYNC EVENT LOGGING
+  // ============================================================
+
+  async function logSyncEvent({
+    moduleName = null,
+    eventType,
+    status = null,
+    revision = null,
+    details = {}
+  }) {
+
+    if (
+      !INTERNAL.online ||
+      !INTERNAL.user?.id ||
+      !INTERNAL.client
+    ) {
+      return null;
+    }
+
+
+    try {
+
+      const {
+        data,
+        error
+      } =
+        await INTERNAL.client
+          .from(
+            CONFIG.TABLES.SYNC_EVENTS
+          )
+          .insert({
+
+            user_id:
+              INTERNAL.user.id,
+
+            module_name:
+              moduleName,
+
+            device_id:
+              getDeviceId(),
+
+            event_type:
+              eventType,
+
+            status,
+
+            revision,
+
+            details,
+
+            client_time:
+              nowISO()
+
+          })
+          .select("*")
+          .single();
+
+
+      if (error) {
+        return null;
+      }
+
+
+      return data;
+
+    } catch {
+
+      return null;
+
+    }
+
+  }
+
+
+  // ============================================================
+  // CONFLICT RECORDING
+  // ============================================================
+
+  async function recordConflict(
+    operation,
+    error
+  ) {
+
+    if (
+      !INTERNAL.online ||
+      !INTERNAL.user?.id
+    ) {
+      return null;
+    }
+
+
+    let cloudPayload =
+      null;
+
+    let cloudRevision =
+      null;
+
+
+    try {
+
+      if (
+        operation.kind ===
+        "module-state"
+      ) {
+
+        const {
+          data
+        } =
+          await INTERNAL.client
+            .from(
+              CONFIG.TABLES
+                .MODULE_STATE
+            )
+            .select(
+              "state,revision"
+            )
+            .eq(
+              "module_name",
+              operation.moduleName
+            )
+            .maybeSingle();
+
+
+        cloudPayload =
+          data?.state || null;
+
+        cloudRevision =
+          data?.revision || null;
+
+      }
+
+
+      if (
+        operation.kind ===
+        "module-record"
+      ) {
+
+        const {
+          data
+        } =
+          await INTERNAL.client
+            .from(
+              CONFIG.TABLES
+                .MODULE_RECORDS
+            )
+            .select(
+              "payload,revision"
+            )
+            .eq(
+              "module_name",
+              operation.moduleName
+            )
+            .eq(
+              "record_type",
+              operation.recordType
+            )
+            .eq(
+              "record_id",
+              operation.recordId
+            )
+            .maybeSingle();
+
+
+        cloudPayload =
+          data?.payload || null;
+
+        cloudRevision =
+          data?.revision || null;
+
+      }
+
+    } catch {
+      // Conflict record can still be created.
+    }
+
+
+    try {
+
+      const {
+        data
+      } =
+        await INTERNAL.client
+          .from(
+            CONFIG.TABLES
+              .SYNC_CONFLICTS
+          )
+          .insert({
+
+            user_id:
+              operation.userId,
+
+            module_name:
+              operation.moduleName,
+
+            record_type:
+              operation.recordType ||
+              null,
+
+            record_id:
+              operation.recordId ||
+              null,
+
+            local_revision:
+              operation.expectedRevision ??
+              null,
+
+            cloud_revision:
+              cloudRevision,
+
+            local_payload:
+              operation.state ||
+              operation.payload ||
+              null,
+
+            cloud_payload:
+              cloudPayload,
+
+            resolution_status:
+              "unresolved",
+
+            resolution_note:
+              String(
+                error?.message ||
+                error
+              )
+
+          })
+          .select("*")
+          .single();
+
+
+      emit(
+        "conflict",
+        {
+          moduleName:
+            operation.moduleName,
+
+          recordId:
+            operation.recordId ||
+            null
+        }
+      );
+
+
+      return data;
+
+    } catch {
+
+      return null;
+
+    }
+
+  }
+
+
+  // ============================================================
+  // MODULE STATE — LOCAL STAGING
+  // ============================================================
+
+  function stageModuleState(
+    moduleName,
+    state,
+    options = {}
+  ) {
+
+    const userId =
+      requireUserId();
+
+
+    moduleName =
+      requireText(
+        moduleName,
+        "moduleName"
+      );
+
+
+    const existing =
+      readModuleCache(
+        userId,
+        moduleName
+      );
+
+
+    const baseRevision =
+      existing?.dirty
+        ? (
+            existing.baseRevision ??
+            existing.revision ??
+            0
+          )
+        : (
+            existing?.revision ??
+            0
+          );
+
+
+    const envelope = {
+
+      moduleName,
+
+      schemaVersion:
+        options.schemaVersion ||
+        CONFIG.APP_SCHEMA_VERSION,
+
+      state:
+        clone(state),
+
+      revision:
+        existing?.revision ||
+        baseRevision ||
+        0,
+
+      baseRevision,
+
+      dirty: true,
+
+      updatedAt:
+        nowISO(),
+
+      lastCloudSync:
+        existing?.lastCloudSync ||
+        null
+
+    };
+
+
+    if (!writeModuleCache(userId, moduleName, envelope)) throw Error("Device storage could not retain this module edit.");
+
+
+    enqueueOperation({
+
+      kind:
+        "module-state",
+
+      moduleName,
+
+      schemaVersion:
+        envelope.schemaVersion,
+
+      state:
+        envelope.state,
+
+      expectedRevision:
+        baseRevision,
+
+      clientUpdatedAt:
+        envelope.updatedAt,
+
+      deviceId:
+        getDeviceId(),
+
+      appVersion:
+        CONFIG.APP_VERSION
+
+    });
+
+
+    emit(
+      "local-save",
+      {
+        moduleName,
+        dirty: true
+      }
+    );
+
+
+    return clone(envelope);
+
+  }
+
+
+  // ============================================================
+  // MODULE STATE — CLOUD PROCESSOR
+  // ============================================================
+
+  async function processModuleStateOperation(
+    operation
+  ) {
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .rpc(
+          CONFIG.RPC
+            .SAVE_MODULE_STATE,
+          {
+
+            p_module_name:
+              operation.moduleName,
+
+            p_schema_version:
+              operation.schemaVersion,
+
+            p_state:
+              operation.state,
+
+            p_expected_revision:
+              operation.expectedRevision,
+
+            p_client_updated_at:
+              operation.clientUpdatedAt,
+
+            p_device_id:
+              operation.deviceId,
+
+            p_app_version:
+              operation.appVersion
+
+          }
+        );
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    const row =
+      normaliseSupabaseRow(
+        data
+      );
+
+
+    if (!row) {
+
+      throw new Error(
+        "Cloud save returned no module state."
+      );
+
+    }
+
+
+    const userId = operation.userId;
+    if (row.user_id && row.user_id !== userId) throw Error('Cloud response owner mismatch.');
+    const newest = getQueue(userId).find(item => item.id === operation.id);
+    const current = readModuleCache(userId, operation.moduleName);
+    const newer = newest && !sameQueuedEdit(newest, operation);
+    const envelope = {
+      moduleName: operation.moduleName, schemaVersion: row.schema_version,
+      state: newer ? newest.state : clone(row.state), revision: row.revision,
+      baseRevision: row.revision, dirty: Boolean(newer),
+      updatedAt: newer ? newest.clientUpdatedAt : row.updated_at,
+      lastCloudSync: row.last_synced_at || nowISO()
+    };
+    if (newest && !(current?.revision > row.revision) && !writeModuleCache(userId, operation.moduleName, envelope))
+      throw Error('The cloud saved this revision but device storage could not retain its acknowledgment.');
+
+    return row;
+
+  }
+
+
+  // ============================================================
+  // MODULE STATE — SAVE
+  // ============================================================
+
+  async function saveModuleState(
+    moduleName,
+    state,
+    options = {}
+  ) {
+
+    await initialize();
+
+    requireUserId();
+
+
+    stageModuleState(
+      moduleName,
+      state,
+      options
+    );
+
+
+    if (!INTERNAL.online) {
+
+      emit(
+        "queued-offline",
+        {
+          moduleName
+        }
+      );
+
+      return {
+        queued: true,
+        offline: true
+      };
+
+    }
+
+
+    await flushQueue();
+
+
+    const cache =
+      readModuleCache(
+        INTERNAL.user.id,
+        moduleName
+      );
+
+
+    return {
+
+      queued:
+        Boolean(
+          cache?.dirty
+        ),
+
+      offline: false,
+
+      revision:
+        cache?.revision || null,
+
+      state:
+        clone(
+          cache?.state
+        )
+
+    };
+
+  }
+
+
+  // ============================================================
+  // MODULE STATE — AUTO SAVE
+  // ============================================================
+
+  function autoSaveModuleState(
+    moduleName,
+    state,
+    options = {}
+  ) {
+
+    if (
+      !INTERNAL.user?.id
+    ) {
+      throw new Error(
+        "Aurum Cloud: login required before auto-save."
+      );
+    }
+
+
+    stageModuleState(
+      moduleName,
+      state,
+      options
+    );
+
+
+    const delay =
+      Number(
+        options.delayMs
+      ) || 800;
+
+
+    const existingTimer =
+      INTERNAL.autoSaveTimers
+        .get(moduleName);
+
+
+    if (existingTimer) {
+
+      clearTimeout(
+        existingTimer
+      );
+
+    }
+
+
+    const timer =
+      setTimeout(
+        async () => {
+
+          INTERNAL.autoSaveTimers
+            .delete(
+              moduleName
+            );
+
+
+          if (
+            INTERNAL.online
+          ) {
+
+            try {
+              await flushQueue();
+            } catch {
+              // Queue remains for retry.
+            }
+
+          }
+
+        },
+        delay
+      );
+
+
+    INTERNAL.autoSaveTimers
+      .set(
+        moduleName,
+        timer
+      );
+
+
+    return {
+      staged: true
+    };
+
+  }
+
+
+  // ============================================================
+  // MODULE STATE — LOAD
+  // ============================================================
+
+  async function loadModuleState(
+    moduleName,
+    options = {}
+  ) {
+
+    await initialize();
+
+
+    const userId =
+      requireUserId();
+
+
+    moduleName =
+      requireText(
+        moduleName,
+        "moduleName"
+      );
+
+
+    let local =
+      readModuleCache(
+        userId,
+        moduleName
+      );
+
+
+    /*
+     * If local data has unsynced changes,
+     * never blindly overwrite it with cloud data.
+     */
+
+    if (
+      local?.dirty &&
+      INTERNAL.online
+    ) {
+
+      try {
+
+        await flushQueue();
+
+        local =
+          readModuleCache(
+            userId,
+            moduleName
+          );
+
+      } catch {
+        // Local copy remains protected.
+      }
+
+    }
+
+
+    if (
+      local?.dirty
+    ) {
+
+      return {
+
+        source:
+          "local-unsynced",
+
+        ...clone(local)
+
+      };
+
+    }
+
+
+    if (
+      !INTERNAL.online
+    ) {
+
+      return local
+        ? {
+            source:
+              "local-offline",
+
+            ...clone(local)
+          }
+        : null;
+
+    }
+
+
+    try {
+
+      const {
+        data,
+        error
+      } =
+        await INTERNAL.client
+          .from(
+            CONFIG.TABLES
+              .MODULE_STATE
+          )
+          .select("*").eq("user_id", userId)
+          .eq(
+            "module_name",
+            moduleName
+          )
+          .maybeSingle();
+
+
+      if (error) {
+        throw error;
+      }
+
+
+      if (INTERNAL.user?.id !== userId) throw Error("The tracker session changed during loading.");
+      const latest = readModuleCache(userId,moduleName);
+      if (latest?.dirty) return {source:"local-unsynced",...clone(latest)};
+      if (latest && (!data || latest.revision > data.revision)) return {source:"local",...clone(latest)};
+      if (!data) {
+
+        return local
+          ? {
+              source:
+                "local",
+
+              ...clone(local)
+            }
+          : null;
+
+      }
+
+
+      const envelope = {
+
+        moduleName,
+
+        schemaVersion:
+          data.schema_version,
+
+        state:
+          clone(data.state),
+
+        revision:
+          data.revision,
+
+        baseRevision:
+          data.revision,
+
+        dirty: false,
+
+        updatedAt:
+          data.updated_at,
+
+        lastCloudSync:
+          data.last_synced_at ||
+          nowISO()
+
+      };
+
+
+      writeModuleCache(
+        userId,
+        moduleName,
+        envelope
+      );
+
+
+      return {
+
+        source:
+          "cloud",
+
+        ...clone(envelope)
+
+      };
+
+    } catch (error) {
+
+      if (
+        isNetworkError(error) &&
+        local
+      ) {
+
+        return {
+
+          source:
+            "local-fallback",
+
+          ...clone(local)
+
+        };
+
+      }
+
+
+      throw error;
+
+    }
+
+  }
+
+
+  // ============================================================
+  // RECORD — LOCAL STAGING
+  // ============================================================
+
+  function stageModuleRecord(
+    moduleName,
+    recordType,
+    recordId,
+    payload,
+    options = {}
+  ) {
+
+    const userId =
+      requireUserId();
+
+
+    moduleName =
+      requireText(
+        moduleName,
+        "moduleName"
+      );
+
+    recordType =
+      requireText(
+        recordType,
+        "recordType"
+      );
+
+    recordId =
+      requireText(
+        recordId,
+        "recordId"
+      );
+
+
+    const existing =
+      readRecordCache(
+        userId,
+        moduleName,
+        recordType,
+        recordId
+      );
+
+
+    const baseRevision =
+      existing?.dirty
+        ? (
+            existing.baseRevision ??
+            existing.revision ??
+            0
+          )
+        : (
+            existing?.revision ??
+            0
+          );
+
+
+    const envelope = {
+
+      moduleName,
+
+      recordType,
+
+      recordId,
+
+      schemaVersion:
+        options.schemaVersion ||
+        CONFIG.APP_SCHEMA_VERSION,
+
+      payload:
+        clone(payload),
+
+      revision:
+        existing?.revision ||
+        baseRevision ||
+        0,
+
+      baseRevision,
+
+      dirty: true,
+
+      deletedAt:
+        options.deletedAt ||
+        null,
+
+      updatedAt:
+        nowISO()
+
+    };
+
+
+    writeRecordCache(
+      userId,
+      moduleName,
+      recordType,
+      recordId,
+      envelope
+    );
+
+
+    enqueueOperation({
+
+      kind:
+        "module-record",
+
+      moduleName,
+
+      recordType,
+
+      recordId,
+
+      schemaVersion:
+        envelope.schemaVersion,
+
+      payload:
+        envelope.payload,
+
+      expectedRevision:
+        baseRevision,
+
+      clientUpdatedAt:
+        envelope.updatedAt,
+
+      deletedAt:
+        envelope.deletedAt,
+
+      deviceId:
+        getDeviceId(),
+
+      appVersion:
+        CONFIG.APP_VERSION
+
+    });
+
+
+    return clone(envelope);
+
+  }
+
+
+  async function processModuleRecordOperation(
+    operation
+  ) {
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .rpc(
+          CONFIG.RPC
+            .SAVE_MODULE_RECORD,
+          {
+
+            p_module_name:
+              operation.moduleName,
+
+            p_record_type:
+              operation.recordType,
+
+            p_record_id:
+              operation.recordId,
+
+            p_schema_version:
+              operation.schemaVersion,
+
+            p_payload:
+              operation.payload,
+
+            p_expected_revision:
+              operation.expectedRevision,
+
+            p_client_updated_at:
+              operation.clientUpdatedAt,
+
+            p_device_id:
+              operation.deviceId,
+
+            p_app_version:
+              operation.appVersion,
+
+            p_deleted_at:
+              operation.deletedAt
+
+          }
+        );
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    const row =
+      normaliseSupabaseRow(
+        data
+      );
+
+
+    if (!row) {
+
+      throw new Error(
+        "Cloud save returned no module record."
+      );
+
+    }
+
+
+    if (row.user_id && row.user_id !== operation.userId) throw Error('Cloud response owner mismatch.');
+    const newest = getQueue(operation.userId).find(item => item.id === operation.id);
+    const newer = newest && !sameQueuedEdit(newest, operation);
+    if (newest) writeRecordCache(operation.userId, operation.moduleName, operation.recordType, operation.recordId, {
+      moduleName: operation.moduleName, recordType: operation.recordType, recordId: operation.recordId,
+      schemaVersion: row.schema_version, payload: newer ? newest.payload : clone(row.payload),
+      revision: row.revision, baseRevision: row.revision, dirty: Boolean(newer),
+      deletedAt: newer ? newest.deletedAt : row.deleted_at, updatedAt: newer ? newest.clientUpdatedAt : row.updated_at
+    });
+
+    return row;
+
+  }
+
+
+  async function saveModuleRecord(
+    moduleName,
+    recordType,
+    recordId,
+    payload,
+    options = {}
+  ) {
+
+    await initialize();
+
+    requireUserId();
+
+
+    stageModuleRecord(
+      moduleName,
+      recordType,
+      recordId,
+      payload,
+      options
+    );
+
+
+    if (!INTERNAL.online) {
+
+      return {
+        queued: true,
+        offline: true
+      };
+
+    }
+
+
+    await flushQueue();
+
+
+    const cache =
+      readRecordCache(
+        INTERNAL.user.id,
+        moduleName,
+        recordType,
+        recordId
+      );
+
+
+    return {
+
+      queued:
+        Boolean(
+          cache?.dirty
+        ),
+
+      revision:
+        cache?.revision || null,
+
+      payload:
+        clone(
+          cache?.payload
+        )
+
+    };
+
+  }
+
+
+  // ============================================================
+  // MODULE RECORDS — LOAD
+  // ============================================================
+
+  async function loadModuleRecords(
+    moduleName,
+    recordType,
+    options = {}
+  ) {
+
+    await initialize();
+
+
+    const userId =
+      requireUserId();
+
+
+    moduleName =
+      requireText(
+        moduleName,
+        "moduleName"
+      );
+
+    recordType =
+      requireText(
+        recordType,
+        "recordType"
+      );
+
+
+    if (!INTERNAL.online) {
+
+      const ids =
+        readRecordIndex(
+          userId,
+          moduleName,
+          recordType
+        );
+
+
+      return ids
+        .map(
+          id =>
+            readRecordCache(
+              userId,
+              moduleName,
+              recordType,
+              id
+            )
+        )
+        .filter(Boolean)
+        .filter(
+          item =>
+            options.includeDeleted ||
+            !item.deletedAt
+        )
+        .map(
+          item => ({
+            source:
+              "local-offline",
+            ...clone(item)
+          })
+        );
+
+    }
+
+
+    let query =
+      INTERNAL.client
+        .from(
+          CONFIG.TABLES
+            .MODULE_RECORDS
+        )
+        .select("*")
+        .eq(
+          "module_name",
+          moduleName
+        )
+        .eq(
+          "record_type",
+          recordType
+        );
+
+
+    if (
+      !options.includeDeleted
+    ) {
+
+      query =
+        query.is(
+          "deleted_at",
+          null
+        );
+
+    }
+
+
+    const {
+      data,
+      error
+    } =
+      await query
+        .order(
+          "updated_at",
+          {
+            ascending: false
+          }
+        );
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    for (
+      const row of
+      data || []
+    ) {
+
+      writeRecordCache(
+        userId,
+        moduleName,
+        recordType,
+        row.record_id,
+        {
+
+          moduleName,
+
+          recordType,
+
+          recordId:
+            row.record_id,
+
+          schemaVersion:
+            row.schema_version,
+
+          payload:
+            clone(row.payload),
+
+          revision:
+            row.revision,
+
+          baseRevision:
+            row.revision,
+
+          dirty: false,
+
+          deletedAt:
+            row.deleted_at,
+
+          updatedAt:
+            row.updated_at
+
+        }
+      );
+
+    }
+
+
+    return clone(
+      data || []
+    );
+
+  }
+
+
+  // ============================================================
+  // MODULE SETTINGS
+  // ============================================================
+
+  async function saveModuleSetting(
+    moduleName,
+    settingKey,
+    value
+  ) {
+
+    await initialize();
+
+
+    const userId =
+      requireUserId();
+
+
+    moduleName =
+      requireText(
+        moduleName,
+        "moduleName"
+      );
+
+    settingKey =
+      requireText(
+        settingKey,
+        "settingKey"
+      );
+
+
+    const operation = {
+
+      kind:
+        "setting",
+
+      moduleName,
+
+      settingKey,
+
+      row: {
+
+        user_id:
+          userId,
+
+        module_name:
+          moduleName,
+
+        setting_key:
+          settingKey,
+
+        value:
+          clone(value),
+
+        schema_version:
+          CONFIG.APP_SCHEMA_VERSION,
+
+        writer_app_version:
+          CONFIG.APP_VERSION,
+
+        last_write_device_id:
+          getDeviceId()
+
+      }
+
+    };
+
+
+    enqueueOperation(
+      operation
+    );
+
+
+    if (
+      INTERNAL.online
+    ) {
+      await flushQueue();
+    }
+
+
+    return true;
+
+  }
+
+
+  async function loadModuleSettings(
+    moduleName
+  ) {
+
+    await initialize();
+
+    requireUserId();
+
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .from(
+          CONFIG.TABLES
+            .MODULE_SETTINGS
+        )
+        .select("*")
+        .eq(
+          "module_name",
+          moduleName
+        );
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    const result = {};
+
+
+    for (
+      const row of
+      data || []
+    ) {
+
+      result[
+        row.setting_key
+      ] =
+        clone(
+          row.value
+        );
+
+    }
+
+
+    return result;
+
+  }
+
+
+  // ============================================================
+  // PERIOD SNAPSHOTS
+  // ============================================================
+
+  async function savePeriodSnapshot(
+    snapshot
+  ) {
+
+    await initialize();
+
+
+    const userId =
+      requireUserId();
+
+
+    const operation = {
+
+      kind:
+        "snapshot",
+
+      moduleName:
+        requireText(
+          snapshot.moduleName,
+          "snapshot.moduleName"
+        ),
+
+      periodType:
+        requireText(
+          snapshot.periodType,
+          "snapshot.periodType"
+        ),
+
+      periodStart:
+        requireText(
+          snapshot.periodStart,
+          "snapshot.periodStart"
+        ),
+
+      periodEnd:
+        requireText(
+          snapshot.periodEnd,
+          "snapshot.periodEnd"
+        ),
+
+      snapshotType:
+        requireText(
+          snapshot.snapshotType,
+          "snapshot.snapshotType"
+        ),
+
+      reportingCurrency:
+        snapshot.reportingCurrency ||
+        "NATIVE",
+
+      calculationVersion:
+        String(
+          snapshot.calculationVersion ||
+          "1"
+        ),
+
+      row: {
+
+        user_id:
+          userId,
+
+        module_name:
+          snapshot.moduleName,
+
+        period_type:
+          snapshot.periodType,
+
+        period_start:
+          snapshot.periodStart,
+
+        period_end:
+          snapshot.periodEnd,
+
+        period_label:
+          snapshot.periodLabel ||
+          null,
+
+        snapshot_type:
+          snapshot.snapshotType,
+
+        reporting_currency:
+          snapshot.reportingCurrency ||
+          "NATIVE",
+
+        timezone:
+          snapshot.timezone ||
+          Intl.DateTimeFormat()
+            .resolvedOptions()
+            .timeZone ||
+          "UTC",
+
+        calculation_version:
+          String(
+            snapshot.calculationVersion ||
+            "1"
+          ),
+
+        schema_version:
+          snapshot.schemaVersion ||
+          CONFIG.APP_SCHEMA_VERSION,
+
+        source_data_hash:
+          snapshot.sourceDataHash ||
+          null,
+
+        source_revisions:
+          clone(
+            snapshot.sourceRevisions ||
+            {}
+          ),
+
+        metrics:
+          clone(
+            snapshot.metrics ||
+            {}
+          ),
+
+        breakdowns:
+          clone(
+            snapshot.breakdowns ||
+            {}
+          ),
+
+        comparison:
+          clone(
+            snapshot.comparison ||
+            {}
+          ),
+
+        previous_snapshot_id:
+          snapshot.previousSnapshotId ||
+          null,
+
+        notes:
+          clone(
+            snapshot.notes ||
+            {}
+          ),
+
+        writer_app_version:
+          CONFIG.APP_VERSION,
+
+        generated_at:
+          snapshot.generatedAt ||
+          nowISO()
+
+      }
+
+    };
+
+
+    enqueueOperation(
+      operation
+    );
+
+
+    if (
+      INTERNAL.online
+    ) {
+      await flushQueue();
+    }
+
+
+    return true;
+
+  }
+
+
+  async function loadPeriodSnapshots(
+    moduleName,
+    options = {}
+  ) {
+
+    await initialize();
+
+    requireUserId();
+
+
+    let query =
+      INTERNAL.client
+        .from(
+          CONFIG.TABLES
+            .PERIOD_SNAPSHOTS
+        )
+        .select("*")
+        .eq(
+          "module_name",
+          moduleName
+        );
+
+
+    if (
+      options.periodType
+    ) {
+      query =
+        query.eq(
+          "period_type",
+          options.periodType
+        );
+    }
+
+
+    if (
+      options.snapshotType
+    ) {
+      query =
+        query.eq(
+          "snapshot_type",
+          options.snapshotType
+        );
+    }
+
+
+    if (
+      options.reportingCurrency
+    ) {
+      query =
+        query.eq(
+          "reporting_currency",
+          options.reportingCurrency
+        );
+    }
+
+
+    query =
+      query.order(
+        "period_start",
+        {
+          ascending: false
+        }
+      );
+
+
+    if (
+      options.limit
+    ) {
+      query =
+        query.limit(
+          Number(
+            options.limit
+          )
+        );
+    }
+
+
+    const {
+      data,
+      error
+    } =
+      await query;
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    return clone(
+      data || []
+    );
+
+  }
+
+
+  // ============================================================
+  // SETTINGS/SNAPSHOT QUEUE PROCESSORS
+  // ============================================================
+
+  async function processSettingOperation(
+    operation
+  ) {
+
+    const {
+      error
+    } =
+      await INTERNAL.client
+        .from(
+          CONFIG.TABLES
+            .MODULE_SETTINGS
+        )
+        .upsert(
+          operation.row,
+          {
+            onConflict:
+              "user_id,module_name,setting_key"
+          }
+        );
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    return true;
+
+  }
+
+
+  async function processSnapshotOperation(
+    operation
+  ) {
+
+    const {
+      error
+    } =
+      await INTERNAL.client
+        .from(
+          CONFIG.TABLES
+            .PERIOD_SNAPSHOTS
+        )
+        .upsert(
+          operation.row,
+          {
+            onConflict:
+              "user_id,module_name,period_type,period_start,period_end,snapshot_type,reporting_currency,calculation_version"
+          }
+        );
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    return true;
+
+  }
+
+
+  // ============================================================
+  // QUEUE EXECUTION
+  // ============================================================
+
+  async function processOperation(
+    operation
+  ) {
+
+    switch (
+      operation.kind
+    ) {
+
+      case "module-state":
+        return processModuleStateOperation(
+          operation
+        );
+
+      case "module-record":
+        return processModuleRecordOperation(
+          operation
+        );
+
+      case "setting":
+        return processSettingOperation(
+          operation
+        );
+
+      case "snapshot":
+        return processSnapshotOperation(
+          operation
+        );
+
+      default:
+        throw new Error(
+          `Unknown sync operation: ${operation.kind}`
+        );
+
+    }
+
+  }
+
+
+  function sameQueuedEdit(a,b) {
+    return a.id === b.id && a.editToken === b.editToken;
+  }
+
+  async function flushQueue() {
+    await initialize();
+    const owner = INTERNAL.user?.id;
+    if (!owner || !INTERNAL.online || INTERNAL.syncing)
+      return {processed:0,remaining:owner?getQueue(owner).length:0,alreadySyncing:INTERNAL.syncing};
+    if (navigator.locks?.request)
+      return navigator.locks.request(CONFIG.LOCAL_PREFIX + ":sync:" + owner, () => drainQueue(owner));
+    return drainQueue(owner);
+  }
+
+  async function drainQueue(userId) {
+    if (INTERNAL.user?.id !== userId || INTERNAL.syncing) return {processed:0,remaining:getQueue(userId).length};
+    INTERNAL.syncing = true;
+    INTERNAL.lastError = null;
+    emit("sync-start");
+    let processed = 0, queue = getQueue(userId);
+    try {
+      while (INTERNAL.user?.id === userId && INTERNAL.online) {
+        queue = getQueue(userId);
+        if (!queue.length) break;
+        const operation = queue[0];
+        if (operation.userId !== userId) throw Error("Pending operation belongs to another user.");
+        try {
+          const row = await processOperation(operation);
+          // Re-read after the RPC. Other modules or tabs can stage edits during that await.
+          queue = getQueue(userId);
+          const index = queue.findIndex(item => item.id === operation.id);
+          if (index >= 0) {
+            if (sameQueuedEdit(queue[index],operation)) queue.splice(index,1);
+            else if (Number.isFinite(row?.revision)) queue[index].expectedRevision = row.revision;
+            saveQueue(userId,queue);
+          }
+          processed++;
+          if (INTERNAL.user?.id !== userId) break;
+          await logSyncEvent({moduleName:operation.moduleName,eventType:"sync_success",status:"success"});
+        } catch (error) {
+          if (INTERNAL.user?.id !== userId) break;
+          if (isRevisionConflict(error)) {
+            const recorded = await recordConflict(operation,error);
+            queue = getQueue(userId);
+            if (!recorded) { INTERNAL.lastError = error; break; }
+            queue = queue.filter(item => !sameQueuedEdit(item,operation));
+            saveQueue(userId,queue);
+            continue;
+          }
+          INTERNAL.lastError = error;
+          if (isNetworkError(error)) {
+            INTERNAL.online = false;
+            emit("offline",{error:String(error.message || error)});
+          } else {
+            queue = getQueue(userId);
+            const item = queue.find(item => sameQueuedEdit(item,operation));
+            if (item) {
+              item.attempts = (Number(item.attempts) || 0) + 1;
+              item.lastError = String(error.message || error);
+              item.lastAttemptAt = nowISO();
+              saveQueue(userId,queue);
+            }
+            emit("sync-error",{error:String(error.message || error)});
+          }
+          break;
+        }
+      }
+
+      if (
+        processed > 0
+      ) {
+
+        INTERNAL.lastSync =
+          nowISO();
+
+
+        safeLocalSet(
+          lastSyncKey(userId),
+          INTERNAL.lastSync
+        );
+
+      }
+
+
+      return {
+
+        processed,
+
+        remaining:
+          queue.length
+
+      };
+
+    } finally {
+
+      INTERNAL.syncing =
+        false;
+
+
+      emit(
+        "sync-end",
+        {
+          processed,
+          remaining:
+            queue.length
+        }
+      );
+
+    }
+
+  }
+
+
+  // ============================================================
+  // SCHEMA REGISTRY
+  // ============================================================
+
+  async function loadSchemaRegistry() {
+
+    await initialize();
+
+    requireUserId();
+
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .from(
+          CONFIG.TABLES
+            .SCHEMA_REGISTRY
+        )
+        .select("*")
+        .order(
+          "scope_name"
+        );
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    return clone(
+      data || []
+    );
+
+  }
+
+
+  async function checkSchemaCompatibility(
+    scopeName
+  ) {
+
+    await initialize();
+
+    requireUserId();
+
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .from(
+          CONFIG.TABLES
+            .SCHEMA_REGISTRY
+        )
+        .select("*")
+        .eq(
+          "scope_name",
+          scopeName
+        )
+        .maybeSingle();
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    if (!data) {
+
+      return {
+        compatible: true,
+        registryMissing: true
+      };
+
+    }
+
+
+    const appSchema =
+      CONFIG.APP_SCHEMA_VERSION;
+
+
+    return {
+
+      compatible:
+        appSchema >=
+          data.minimum_supported_schema_version &&
+        appSchema <=
+          data.current_schema_version,
+
+      appSchemaVersion:
+        appSchema,
+
+      minimumSupported:
+        data.minimum_supported_schema_version,
+
+      currentSchemaVersion:
+        data.current_schema_version,
+
+      contractVersion:
+        data.contract_version,
+
+      row:
+        clone(data)
+
+    };
+
+  }
+
+
+  // ============================================================
+  // MODULE PRESENCE
+  //
+  // Used later by Unified Dashboard:
+  //
+  // "3/3 user data stores found"
+  // ============================================================
+
+  async function getModulePresence(
+    moduleNames = [
+      CONFIG.MODULES.ETF,
+      CONFIG.MODULES.CFD,
+      CONFIG.MODULES.CASH_SAVINGS
+    ]
+  ) {
+
+    await initialize();
+
+    requireUserId();
+
+
+    const names =
+      moduleNames
+        .map(cleanText)
+        .filter(Boolean);
+
+
+    if (!names.length) {
+
+      return {
+        requested: 0,
+        found: 0,
+        missing: [],
+        modules: []
+      };
+
+    }
+
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .from(
+          CONFIG.TABLES
+            .MODULE_STATE
+        )
+        .select(
+          "module_name,revision,updated_at,last_synced_at"
+        )
+        .in(
+          "module_name",
+          names
+        );
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    const foundNames =
+      new Set(
+        (data || [])
+          .map(
+            row =>
+              row.module_name
+          )
+      );
+
+
+    return {
+
+      requested:
+        names.length,
+
+      found:
+        foundNames.size,
+
+      missing:
+        names.filter(
+          name =>
+            !foundNames.has(name)
+        ),
+
+      modules:
+        clone(
+          data || []
+        )
+
+    };
+
+  }
+
+
+  // ============================================================
+  // CLOUD BACKUP FOUNDATION
+  // ============================================================
+
+  async function createCloudBackup({
+    backupType = "manual",
+    backupScope = "all",
+    moduleName = null,
+    payload,
+    schemaManifest = {},
+    note = null
+  }) {
+
+    await initialize();
+
+
+    const userId =
+      requireUserId();
+
+
+    if (!INTERNAL.online) {
+
+      throw new Error(
+        "Cloud backup requires an internet connection."
+      );
+
+    }
+
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .from(
+          CONFIG.TABLES
+            .APP_BACKUPS
+        )
+        .insert({
+
+          user_id:
+            userId,
+
+          backup_type:
+            backupType,
+
+          backup_scope:
+            backupScope,
+
+          module_name:
+            moduleName,
+
+          app_schema_version:
+            CONFIG.APP_SCHEMA_VERSION,
+
+          schema_manifest:
+            clone(
+              schemaManifest
+            ),
+
+          payload:
+            clone(payload),
+
+          note
+
+        })
+        .select("*")
+        .single();
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    return data;
+
+  }
+
+
+  // ============================================================
+  // RAW LOCAL CACHE ACCESS
+  //
+  // Used later by adapters and migration.
+  // ============================================================
+
+  function getCachedModuleState(
+    moduleName
+  ) {
+
+    if (
+      !INTERNAL.user?.id
+    ) {
+      return null;
+    }
+
+
+    return clone(
+      readModuleCache(
+        INTERNAL.user.id,
+        moduleName
+      )
+    );
+
+  }
+
+
+  function getPendingQueue() {
+
+    if (
+      !INTERNAL.user?.id
+    ) {
+      return [];
+    }
+
+
+    return clone(
+      getQueue(
+        INTERNAL.user.id
+      )
+    );
+
+  }
+
+
+  // ============================================================
+  // PUBLIC API
+  // ============================================================
+
+  const API = Object.freeze({
+
+    // Lifecycle
+    initialize,
+
+    getClient:
+      () => INTERNAL.client,
+
+    getStatus,
+
+
+    // Authentication
+    auth: Object.freeze({
+
+      signUp,
+
+      signIn,
+
+      signOut,
+
+      getSession,
+
+      getUser
+
+    }),
+
+
+    // Profile
+    profile: Object.freeze({
+
+      load:
+        loadProfile,
+
+      get:
+        getProfile
+
+    }),
+
+
+    // Device
+    device: Object.freeze({
+
+      getId:
+        getDeviceId,
+
+      getMetadata:
+        getDeviceMetadata,
+
+      register:
+        registerInstallation
+
+    }),
+
+
+    // Complete module snapshots
+    module: Object.freeze({
+
+      stage:
+        stageModuleState,
+
+      save:
+        saveModuleState,
+
+      autoSave:
+        autoSaveModuleState,
+
+      load:
+        loadModuleState,
+
+      getCached:
+        getCachedModuleState,
+
+      presence:
+        getModulePresence
+
+    }),
+
+
+    // Record-level cloud storage
+    records: Object.freeze({
+
+      stage:
+        stageModuleRecord,
+
+      save:
+        saveModuleRecord,
+
+      load:
+        loadModuleRecords
+
+    }),
+
+
+    // Module settings
+    settings: Object.freeze({
+
+      save:
+        saveModuleSetting,
+
+      load:
+        loadModuleSettings
+
+    }),
+
+
+    // Historical analysis
+    periods: Object.freeze({
+
+      save:
+        savePeriodSnapshot,
+
+      load:
+        loadPeriodSnapshots
+
+    }),
+
+
+    // Schema
+    schema: Object.freeze({
+
+      loadRegistry:
+        loadSchemaRegistry,
+
+      check:
+        checkSchemaCompatibility
+
+    }),
+
+
+    // Backup
+    backup: Object.freeze({
+
+      create:
+        createCloudBackup
+
+    }),
+
+
+    // Synchronisation
+    sync: Object.freeze({
+
+      flush:
+        flushQueue,
+
+      pending:
+        getPendingQueue
+
+    }),
+
+
+    // Constants for module adapters
+    constants: Object.freeze({
+
+      modules:
+        CONFIG.MODULES,
+
+      tables:
+        CONFIG.TABLES,
+
+      evidenceBucket:
+        CONFIG.EVIDENCE_BUCKET,
+
+      appVersion:
+        CONFIG.APP_VERSION,
+
+      schemaVersion:
+        CONFIG.APP_SCHEMA_VERSION,
+
+      contractVersion:
+        CONFIG.CLOUD_CONTRACT_VERSION
+
+    })
+
+  });
+
+
+  // ============================================================
+  // READ-ONLY GLOBAL EXPORT
+  // ============================================================
+
+  Object.defineProperty(
+    window,
+    "AurumCloud",
+    {
+      value: API,
+      writable: false,
+      configurable: false
+    }
+  );
+
+
+  // ============================================================
+  // DO NOT AUTO-INITIALISE HERE
+  //
+  // The page will initialise AurumCloud only after:
+  //
+  // 1. Supabase CDN script loads
+  // 2. supabase-config.js loads
+  // 3. aurum-cloud.js loads
+  //
+  // This prevents race conditions.
+  // ============================================================
+
+})();
+</script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
 
   <script>
@@ -628,7 +4707,7 @@
     const IDLE_LOGOUT_MS = 60000;
     const IDLE_WARNING_MS = 50000;
     const MAX_MONTHS = 24;
-    const ANALYSIS_CALCULATION_VERSION = "3";
+    const ANALYSIS_CALCULATION_VERSION = "4";
 
     const $ = id => document.getElementById(id);
     const state = {
@@ -882,9 +4961,9 @@
     }
 
     function renderCloudStoreCount() {
-      const count = Math.max(0, Math.min(4, Number(state.cloudStoreCount) || 0));
+      const count = Math.max(0, Math.min(5, Number(state.cloudStoreCount) || 0));
       $("dataStoreCount").textContent = state.cloudStoreCountKnown
-        ? `${count}/4 module stores`
+        ? `${count}/5 module stores`
         : "Checking cloud stores…";
     }
 
@@ -1117,11 +5196,7 @@
     }
 
     function activeAnalysisMonthKey(bundle = getLocalModuleBundle()) {
-      const deviceKey = monthKey();
-      const months = allLedgerMonths(bundle);
-      const latestLedger = months.length ? months.sort(compareMonthKeys).at(-1) : "";
-      if (!latestLedger) return deviceKey;
-      return compareMonthKeys(latestLedger, deviceKey) > 0 ? latestLedger : deviceKey;
+      return monthKey();
     }
 
     function earliestLedgerMonthKey(bundle = getLocalModuleBundle()) {
@@ -1159,7 +5234,9 @@
       if (code === "TWD") return numeric;
       const rate = storedTwdPerUnit(record, code);
       if (rate > 0) return numeric * rate;
-      return toTwd(numeric, code);
+      const booked=record?.budgetLink;
+      if(booked?.base==="TWD" && booked.currency===code && booked.rate>0)return numeric*booked.rate;
+      return NaN;
     }
 
     function latestStoredTwdRate(records, currency, targetKey = null) {
@@ -1183,10 +5260,11 @@
         const live = currentTwdPerUnit(code);
         if (live > 0) return { rate: live, source: state.rates?.source || "live", estimated: false };
       }
+      const day=monthStartEnd(targetKey).end;
+      const quotes=readJson("aurum:daily-usd:v1:"+day,null);
+      if(quotes?.TWD>0 && quotes[code]>0)return {rate:quotes.TWD/quotes[code],source:day,estimated:false};
       const stored = latestStoredTwdRate(records, code, targetKey);
       if (stored > 0) return { rate: stored, source: "stored-transaction-rate", estimated: true };
-      const live = currentTwdPerUnit(code);
-      if (live > 0) return { rate: live, source: "current-rate-fallback", estimated: true };
       return { rate: 0, source: "unavailable", estimated: true };
     }
 
@@ -1207,7 +5285,7 @@
         if (heldCurrency === "TWD") twdAtTransaction = heldAmount;
         else {
           const rate = storedTwdPerUnit(record, sourceCurrency);
-          twdAtTransaction = rate > 0 ? sourceAmount * rate : toTwd(sourceAmount, sourceCurrency);
+          twdAtTransaction = transactionTwdBasis(record,sourceAmount,sourceCurrency);
         }
       }
       return {
@@ -1218,7 +5296,7 @@
         heldCurrency,
         sourceAmount,
         heldAmount,
-        twdAtTransaction: Number(twdAtTransaction) || 0
+        twdAtTransaction: twdAtTransaction>0?twdAtTransaction:null
       };
     }
 
@@ -1236,6 +5314,7 @@
         const sign = record.type === "deposit" ? 1 : -1;
         holdings[record.heldCurrency] = (holdings[record.heldCurrency] || 0) + sign * record.heldAmount;
         basis[record.heldCurrency] = (basis[record.heldCurrency] || 0) + sign * record.twdAtTransaction;
+        if(record.interestCredit)continue;
         if (record.type === "deposit") depositedTwd += record.twdAtTransaction;
         else withdrawnTwd += record.twdAtTransaction;
       }
@@ -1259,6 +5338,7 @@
         holdings,
         basis,
         rateInfo,
+        complete:records.every(r=>r.twdAtTransaction>0) && Object.keys(holdings).every(c=>!holdings[c] || rateInfo[c].rate>0),
         currentValueTwd: normalizeZero(currentValueTwd),
         depositedTwd: normalizeZero(depositedTwd),
         withdrawnTwd: normalizeZero(withdrawnTwd),
@@ -1285,7 +5365,7 @@
 
     function formatPercent(value, showPlus = true) {
       const numeric = Number(value);
-      if (!Number.isFinite(numeric)) return "—";
+      if (value==null || !Number.isFinite(numeric)) return "—";
       const n = roundedForDisplay(numeric, 2);
       const prefix = showPlus && n > 0 ? "+" : "";
       return `${prefix}${n.toFixed(2)}%`;
@@ -1374,7 +5454,7 @@
           !Number.isFinite(r.amount) || r.amount<=0 || !Number.isFinite(r.rate) || r.rate<=0 || !Number.isFinite(r.fee) || r.fee<0)))
         throw Error("Review invalid or duplicate budget funding references before restoring the backup.");
       return {...payload,budgetFunding:{version:1,ownerId:owner,profileId:p.id,currency:p.mainCurrency,
-        accounts:p.accounts.map(({id,name,status})=>({id,name,status})),funding:deepClone(p.moduleFunding||[])}};
+        accounts:p.accounts.map(({id,name,status,currency})=>({id,name,status,currency})),funding:deepClone([...(p.moduleFunding||[]),...Object.values(p.moduleBankPostings||{}).flat().filter(r=>r.module!=='projects')])}};
     }
 
     function deviceBudget(owner = state.session?.userId) {
@@ -1539,27 +5619,116 @@
       };
     }
 
-    function cfdTradeNet(trade) {
-      if (normalizedToken(trade?.status) !== "closed" || !trade.result) return 0;
-      const entry = trade.entry || {}, result = trade.result || {};
-      const partial = (Array.isArray(trade.management) ? trade.management : []).reduce((sum, event) => sum + parseStoredAmount(event.partialRealizedPnl), 0);
-      let finalGross = parseStoredAmount(result.finalLegGrossPnl);
-      if (result.finalLegGrossPnl == null || String(result.finalLegGrossPnl).trim() === "") {
-        let size = parseStoredAmount(entry.positionSize);
-        for (const event of trade.management || []) {
-          if (event.positionAfter != null && event.positionAfter !== "") size = parseStoredAmount(event.positionAfter);
-        }
-        if (result.finalClosedSize != null) size = parseStoredAmount(result.finalClosedSize);
-        const price = Number(entry.actualEntry) > 0 ? Number(entry.actualEntry) : Number(entry.plannedEntry);
-        const exit = Number(result.finalExitPrice);
-        const unit = Number(entry.valuePerUnit);
-        if (size !== 0 && (!(price > 0) || result.finalExitPrice == null || !Number.isFinite(exit) ||
-            !(unit > 0) || size < 0 || !["BUY", "SELL"].includes(entry.direction))) return 0;
-        finalGross = size === 0 ? 0 : (entry.direction === "SELL" ? price - exit : exit - price) * size * unit;
-      }
-      const costs = parseStoredAmount(entry.spreadCost) + parseStoredAmount(entry.entryCommission) + parseStoredAmount(result.exitCommission) + parseStoredAmount(result.swapFinancing) + parseStoredAmount(result.otherCosts);
-      return partial + finalGross - costs;
+    const cfdAccounting=(()=>{
+      const isObject=v=>v!==null && typeof v==="object" && !Array.isArray(v);
+      const dated=s=>typeof s==="string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0,10)===s;
+function parseNumeric(v){
+  if(typeof v==='number') return Number.isFinite(v)?normalizeZero(v):null;
+  if(v===''||v==null) return null;
+  let cleaned=String(v).trim().replace(/[−–—]/g,'-').replace(/\u00A0/g,' ');
+  let negative=false;
+  if(/^\(.*\)$/.test(cleaned)){ negative=true; cleaned=cleaned.slice(1,-1); }
+  cleaned=cleaned
+    .replace(/,/g,'')
+    .replace(/\s+/g,'')
+    .replace(/^(USD|US\$|TWD|NT\$)/i,'')
+    .replace(/^\$/,'')
+    .replace(/%$/,'');
+  if(!cleaned) return null;
+  const n=Number(cleaned);
+  if(!Number.isFinite(n)) return null;
+  return normalizeZero(negative?-Math.abs(n):n);
+}
+const num = v => parseNumeric(v) ?? 0;
+const nullableNum = v => parseNumeric(v);
+function effectiveEntry(e){ const actual=nullableNum(e?.actualEntry),planned=nullableNum(e?.plannedEntry); return actual!=null&&actual>0?actual:(planned!=null&&planned>0?planned:0); }
+function currentState(t){
+  const first=t.entry||{};
+  const makeLeg=(id,entry)=>({id,entry,qty:num(entry.positionSize),sl:nullableNum(entry.initialSL),tp:nullableNum(entry.initialTP)});
+  const legs=[makeLeg('initial',first)];
+  let partial=0,addedCosts=0;
+  for(const a of t.management||[]){
+    partial+=num(a.partialRealizedPnl);
+    if(a.type==='Add to Position' && isObject(a.addedEntry)){
+      legs.push(makeLeg(a.id,a.addedEntry));
+      addedCosts+=num(a.addedEntry.spreadCost)+num(a.addedEntry.entryCommission);
+      continue;
     }
+    const selected=legs.filter(l=>(legs.length===1 || l.qty>0) && (!a.legId || l.id===a.legId));
+    const before=legs.reduce((sum,l)=>sum+l.qty,0);
+    const groupSize=selected.reduce((sum,l)=>sum+l.qty,0);
+    const after=nullableNum(a.positionAfter);
+    const recordedBefore=nullableNum(a.positionBefore);
+    const reduction=after!=null && recordedBefore!=null && ['Partial Close','Reduce Position'].includes(a.type);
+    const delta=legs.length>1 && reduction?after-recordedBefore:after-before;
+    for(const l of selected){
+      if(nullableNum(a.newSL)!=null) l.sl=num(a.newSL);
+      if(nullableNum(a.newTP)!=null) l.tp=num(a.newTP);
+      // Older adjustments reported only the total size and retained the original basis.
+      if(after!=null && groupSize>0) l.qty=Math.max(0,normalizeZero(l.qty*(groupSize+delta)/groupSize));
+      else if(after!=null && legs.length===1) l.qty=after;
+    }
+  }
+  const open=legs.filter(l=>l.qty>0), size=open.reduce((n,l)=>n+l.qty,0);
+  const shared=key=>open.length && open.every(l=>l[key]===open[0][key])?open[0][key]:null;
+  return {legs,size,sl:open.length?shared('sl'):legs[0].sl,tp:open.length?shared('tp'):legs[0].tp,
+    addedCosts,partialRealizedPnl:partial,average:size && open.every(l=>effectiveEntry(l.entry)>0)?open.reduce((n,l)=>n+effectiveEntry(l.entry)*l.qty,0)/size:null};
+}
+function positionPnl(s,exit,qty,legId){
+  if(s.legs.length===1){
+    const e=s.legs[0].entry;
+    return qty===0?0:signedPnl(e.direction,effectiveEntry(e),exit,qty,e.valuePerUnit);
+  }
+  const legs=s.legs.filter(l=>l.qty>0 && (!legId||l.id===legId));
+  const available=legs.reduce((n,l)=>n+l.qty,0);
+  if(qty===0) return 0;
+  if(!available || exit==null) return null;
+  let total=0;
+  for(const l of legs){
+    const pnl=signedPnl(l.entry.direction,effectiveEntry(l.entry),exit,qty*l.qty/available,l.entry.valuePerUnit);
+    if(pnl==null) return null;
+    total+=pnl;
+  }
+  return total;
+}
+function signedPnl(direction, entry, exit, size, valuePerUnit){
+  const vpu=parseNumeric(valuePerUnit), qty=parseNumeric(size);
+  if(!['BUY','SELL'].includes(direction)||!entry||exit==null||!Number.isFinite(qty)||qty<0||!Number.isFinite(vpu)||vpu<=0) return null;
+  const movement = direction==='SELL' ? entry-exit : exit-entry;
+  return movement*qty*vpu;
+}
+
+function settledTradeDates(trades){
+  const recognized=new Map(), intervals=[];
+  for(const t of trades){
+    if(!['OPEN','CLOSED'].includes(t.status)||!dated(t.entry?.date))continue;
+    const exit=t.result?.exitDate;
+    const end=t.status==='CLOSED'&&dated(exit)?exit+'T'+(t.result.exitTime||'23:59:59'):'~';
+    intervals.push({id:t.id,start:t.entry.date+'T'+(t.entry.time||'00:00'),end});
+  }
+  intervals.sort((a,b)=>a.start.localeCompare(b.start));
+  let cluster=[],end='';
+  function finish(){
+    if(end!=='~')for(const id of cluster)recognized.set(id,end.slice(0,10));
+  }
+  for(const trade of intervals){
+    if(trade.start>end){finish();cluster=[];end='';}
+    cluster.push(trade.id);
+    if(trade.end>end)end=trade.end;
+  }
+  finish();
+  return recognized;
+}
+
+      function net(trade){
+        const s=currentState(trade),r=trade.result||{},e=trade.entry||{};
+        const size=parseNumeric(r.finalClosedSize)??s.size;
+        const gross=parseNumeric(r.finalLegGrossPnl)??(size===0?0:positionPnl(s,parseNumeric(r.finalExitPrice),size));
+        return gross===null?NaN:s.partialRealizedPnl+gross-s.addedCosts-num(e.spreadCost)-num(e.entryCommission)-num(r.exitCommission)-num(r.swapFinancing)-num(r.otherCosts);
+      }
+      return {net,settledTradeDates};
+    })();
+    function cfdTradeNet(trade){return cfdAccounting.net(trade);}
 
     function calculateCfdSummary(raw = readCfdLocal(), native = false) {
       const trades = Array.isArray(raw.trades) ? raw.trades : [];
@@ -1617,7 +5786,7 @@
       let deposits = 0;
       let withdrawals = 0;
       const ordered = [...(Array.isArray(transactions) ? transactions : [])]
-        .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+        .sort(etfRecordOrder);
 
       for (const item of ordered) {
         const itemKey = dateMonthKey(item.date);
@@ -1693,7 +5862,7 @@
 
       for (const item of Array.isArray(bundle.cash_savings?.records) ? bundle.cash_savings.records : []) {
         const record = normalizeCashRecordForAnalysis(item, bundle.cash_savings.currency || "TWD");
-        if (!record || record.analysisMonth !== key) continue;
+        if (!record || record.interestCredit || record.analysisMonth !== key) continue;
         addBasis(record.twdAtTransaction, record.type);
       }
 
@@ -1770,7 +5939,7 @@
     function reportLines(name,feed,profile,day) {
       if(!profile || feed?.version!==1 || feed.ownerId!==state.session.userId || feed.currency!==profile.mainCurrency || !Array.isArray(feed.funding))
         return name+" · funding and period report unavailable";
-      const local=(profile.moduleFunding||[]).filter(r=>r.module===name && r.date<=day);
+      const local=[...(profile.moduleFunding||[]),...(profile.moduleBankPostings?.[name]||[])].filter(r=>r.module===name && r.date<=day);
       const remote=feed.funding.filter(r=>r?.date<=day), issues=[];
       for(const id of new Set([...local,...remote].map(r=>r.id))) {
         const a=local.filter(r=>r.id===id),b=remote.filter(r=>r.id===id);
@@ -1786,7 +5955,27 @@
         if(r.openingDifference || r.closingDifference) notes.push("Review broker endpoint differences");
         if(r.sources?.length) notes.push("Source: "+r.sources.at(-1).reference);
       } else notes.push("Month-to-date statement pending");
+      const correction=(profile.balanceChecks||[]).filter(row=>row.target===name&&row.date<=day).reduce((n,row)=>n+row.mainDelta,0);
+      if(correction)notes.push("Budgeting carrying-value correction "+correction.toFixed(2)+" "+profile.mainCurrency);
       return notes.join(" · ");
+    }
+
+    function projectFundingStatus(profile,day){
+      const env=state.session && state.cloudStoreCountKnown && state.projectRevision ? AurumCloud.module.getCached("projects"):null;
+      const source=env?.state;
+      if(!profile || !source || env.dirty || source.ownerId!==state.session.userId ||
+         source.revision!==state.projectRevision || !Array.isArray(source.projectFunding))return "Load Projects and Budgeting to check linked capital.";
+      const local=(profile.moduleBankPostings?.projects||[]).filter(r=>r.date<=day);
+      const remote=source.projectFunding.filter(r=>r.profileId===profile.id && r.date<=day);
+      const fields=["kind","date","accountId","module","currency","base","amount","rate","fee"];
+      const ids=new Set([...local,...remote].map(r=>r.id));
+      for(const id of ids){
+        const a=local.filter(r=>r.id===id),b=remote.filter(r=>r.id===id);
+        if(a.length!==1||b.length!==1||fields.some(k=>a[0][k]!==b[0][k]))
+          return "Review project funding in Budgeting → Statements & Net Worth → Load module figures.";
+      }
+      const cost=local.reduce((n,r)=>n+(r.kind==="withdrawal"?-1:1)*r.amount*r.rate,0);
+      return local.length+" matched capital movement(s) · net linked capital "+profile.mainCurrency+" "+cost.toFixed(2);
     }
 
     function renderDashboard(rows) {
@@ -1799,10 +5988,16 @@
       for(const row of rows) {
         const id=row.module==="cash_savings"?"cash":row.module;
         $(id+"Value").textContent=money(row.valuationComplete===false?null:reportingTwd(row.current_value,row.currency));
-        $(id+"Subvalue").textContent=id==="cash"?"Savings FX · "+money(reportingTwd(row.profit_loss,row.currency)):row.detail||"Published module summary";
+        $(id+"Subvalue").textContent=id==="cash"?"Savings earnings and FX · "+money(reportingTwd(row.profit_loss,row.currency)):row.detail||"Published module summary";
       }
       const profile=state.budgetStatus==="Loaded from cloud" && state.cloudStoreCountKnown && !localStorage.getItem(budgetKey()+":draft") && !localStorage.getItem(budgetKey()+":conflict") ? deviceBudget()?.store.profiles[0]:null;
       const d=new Date(),day=monthKey(d)+"-"+String(d.getDate()).padStart(2,"0");
+      $("projectFundingStatus").textContent=projectFundingStatus(profile,day);
+      const differences=(profile?.balanceChecks||[]).filter(r=>investmentNames.includes(r.target)&&r.date<=day);
+      const delta=differences.reduce((n,r)=>n+r.mainDelta,0),translated=profile?reportingTwd(delta,profile.mainCurrency):null;
+      $("reconciledInvestmentValue").textContent=differences.length&&Number.isFinite(translated)&&Number.isFinite(t.value)
+        ?"After Budgeting reconciliation: "+money(t.value+translated)+" · adjustment "+money(translated)
+        :differences.length?"Reconciled value unavailable · check module values and reporting FX":"ETF + CFD + Cash Savings";
       $("correlationStatus").textContent=investmentNames.map(name=>reportLines(name,verifiedModule(name)?.budgetReporting,profile,day)).join("\n");
     }
 
@@ -2096,6 +6291,8 @@
         if(unifiedEnvelope && (unifiedEnvelope.source!=="cloud" || unifiedEnvelope.dirty)) throw Error("Unified cloud revision unavailable.");
 
         if (await loadBudget(owner)) found++;
+        if (await loadProjectStatus(owner)) found++;
+        budgetKey(owner);
         state.cloudStoreCount = found;
         state.cloudStoreCountKnown = true;
         renderCloudStoreCount();
@@ -2113,7 +6310,7 @@
         state.conflictModules = [];
         await refreshDashboard({ detectChanges: false, reason: "cloud-load" });
         setSyncState(needsUpload ? "Loaded · device copies differ" : "Loaded from cloud");
-        showToast("Cloud load complete", `${found}/4 module states were found${needsUpload ? " · export to preserve differing device records" : ""}.`);
+        showToast("Cloud load complete", `${found}/5 module states were found${needsUpload ? " · export to preserve differing device records" : ""}.`);
         return { found, needsUpload };
       } catch (error) {
         state.cloudStoreCountKnown = false;
@@ -2196,7 +6393,9 @@
               if(env?.source==="cloud" && !env.dirty && env.state){checkModuleOwner(env.state,owner);state.investmentStores.add(name);}
             }
           }
-          state.cloudStoreCount = state.investmentStores.size + Number(await loadBudget(owner));
+          const budgetLoaded = await loadBudget(owner);
+          const projectsLoaded = await loadProjectStatus(owner);
+          state.cloudStoreCount = state.investmentStores.size + Number(budgetLoaded) + Number(projectsLoaded);
           setSyncState("Synced");
           state.cloudStoreCountKnown = true;
           state.summaries=publishedRows();renderDashboard(state.summaries);
@@ -2265,21 +6464,20 @@
         const field={etf:"transactions",cfd:"funding",cash_savings:"records"}[name];
         const records=snapshot.raw?.[field];
         if(!Array.isArray(records)) return pending;
+        if(name==="etf"){
+          const flow=etfCapitalFlowsForMonth(records,key);
+          deposits+=flow.deposits;
+          withdrawals+=flow.withdrawals;
+          continue;
+        }
         for(const r of records){
-          if(recordAccountingMonth(r)!==key) continue;
+          if(recordAccountingMonth(r)!==key || (name==="cash_savings" && r.interestCredit)) continue;
           const kind=normalizedToken(r.kind||r.type);
           let direction=kind,amount;
-          if(name==="etf"){
-            if(["buy","sell"].includes(kind) && etfCashRoute(r,kind)==="external"){
-              direction=kind==="buy"?"deposit":"withdrawal";
-              amount=Number(r.qty)*Number(r.price)+(kind==="buy"?1:-1)*Number(r.fees||0);
-            } else amount=Number(r.amount);
-          } else {
-            amount=directTransactionTwdBasis(r);
-            if(!amount && r.budgetLink?.base==="TWD") amount=r.budgetLink.amount*r.budgetLink.rate;
-            if(!amount && name==="cfd" && r.fxRateTwdAtTransaction>0) amount=r.amount*r.fxRateTwdAtTransaction;
-            if(!amount && name==="cash_savings" && r.sourceCurrency==="TWD") amount=r.sourceAmount;
-          }
+          amount=directTransactionTwdBasis(r);
+          if(!amount && r.budgetLink?.base==="TWD") amount=r.budgetLink.amount*r.budgetLink.rate;
+          if(!amount && name==="cfd" && r.fxRateTwdAtTransaction>0) amount=r.amount*r.fxRateTwdAtTransaction;
+          if(!amount && name==="cash_savings" && r.sourceCurrency==="TWD") amount=r.sourceAmount;
           if(!["deposit","withdrawal"].includes(direction)) continue;
           if(!(amount>0) || !Number.isFinite(amount)) return pending;
           if(direction==="deposit") deposits+=amount; else withdrawals+=amount;
@@ -2290,8 +6488,10 @@
 
     function currentSnapshotObject(targetKey = null) {
       const key = targetKey || state.analysisPeriodKey || activeAnalysisMonthKey();
-      const normalized = state.summaries.map(row => ({ ...row, module: String(row.module || "").toLowerCase(), valueTwd: toTwd(row.current_value, row.currency) }));
-      const valueOf = module => normalized.filter(row => row.module === module || (module === "cash" && row.module === "cash_savings")).reduce((sum, row) => sum + row.valueTwd, 0);
+      const valueOf=name=>{
+        const row=state.summaries.find(r=>r.module===name);
+        return row && row.valuationComplete!==false ? reportingTwd(row.current_value,row.currency) : null;
+      };
       const flow = verifiedFlows(key);
       return {
         key,
@@ -2302,7 +6502,7 @@
         roi: Number.isFinite(state.totals.value) && state.totals.contributed>0 ? (state.totals.value-state.totals.contributed)/state.totals.contributed*100 : null,
         etfValue: valueOf("etf"),
         cfdValue: valueOf("cfd"),
-        cashValue: valueOf("cash"),
+        cashValue: valueOf("cash_savings"),
         deposits: flow.deposits,
         withdrawals: flow.withdrawals,
         netCapitalFlow: flow.net,
@@ -2314,10 +6514,10 @@
     async function saveCurrentMonthlySnapshot() {
       if(![state.totals.value,state.totals.contributed,state.totals.profit].every(Number.isFinite)) return;
       const snap = currentSnapshotObject();
-      if(!Number.isFinite(snap.netCapitalFlow) || !Number.isFinite(snap.roi) || snap.key!==monthKey()) return;
+      if (![snap.netCapitalFlow, snap.netWorth, snap.profitLoss, snap.totalContributed, snap.etfValue, snap.cfdValue, snap.cashValue].every(Number.isFinite) || snap.key !== monthKey()) return;
       const range = monthStartEnd(snap.key);
       const bundle = getLocalModuleBundle();
-      const cash = cashAnalysisAtMonth(bundle.cash_savings, snap.key, true);
+      const cash = cashAnalysisAtMonth(verifiedModule("cash_savings")?.raw, snap.key, true);
       const fxRatesTwdPerUnit = {
         TWD: 1,
         USD: valuationRateForMonth("USD", snap.key, [...(bundle.cash_savings?.records || []), ...(bundle.cfd?.funding || [])], true).rate || null,
@@ -2367,6 +6567,10 @@
     function normalizeSnapshot(row) {
       const key = String(row?.period_start || "").slice(0, 7);
       const m = row?.metrics || {};
+      const needed=[m.netWorth??m.net_worth,m.totalContributed??m.total_contributed,m.profitLoss??m.profit_loss,
+        m.etfValue??m.etf_value,m.cfdValue??m.cfd_value,m.cashValue??m.cash_value,
+        m.monthlyDepositsTwd??m.monthly_deposits_twd,m.monthlyWithdrawalsTwd??m.monthly_withdrawals_twd,m.netCapitalFlowTwd??m.net_capital_flow_twd];
+      if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(key)||!needed.every(Number.isFinite))return null;
       return {
         id: row?.id || null,
         key,
@@ -2374,7 +6578,7 @@
         netWorth: normalizeZero(m.netWorth ?? m.net_worth ?? 0),
         totalContributed: normalizeZero(m.totalContributed ?? m.total_contributed ?? 0),
         profitLoss: normalizeZero(m.profitLoss ?? m.profit_loss ?? 0),
-        roi: normalizeZero(m.roi ?? 0),
+        roi: Number.isFinite(m.roi) ? normalizeZero(m.roi) : null,
         etfValue: normalizeZero(m.etfValue ?? m.etf_value ?? 0),
         cfdValue: normalizeZero(m.cfdValue ?? m.cfd_value ?? 0),
         cashValue: normalizeZero(m.cashValue ?? m.cash_value ?? 0),
@@ -2383,15 +6587,20 @@
         netCapitalFlow: normalizeZero(m.netCapitalFlowTwd ?? m.net_capital_flow_twd ?? 0),
         calculationVersion: String(row?.calculation_version ?? row?.calculationVersion ?? "1"),
         generatedAt: row?.generated_at || null,
+        breakdowns: row.breakdowns || {},
+        comparison: row.comparison || {},
+        notes: row.notes || {},
         provisional: false
       };
     }
 
     async function loadMonthlySnapshots() {
+      const owner=state.session?.userId;
       if (!state.session?.userId || !navigator.onLine) return state.monthlySnapshots;
       try {
         const rows = await AurumCloud.periods.load(MODULE_NAMES.unified, { periodType: "month", snapshotType: "monthly_analysis", reportingCurrency: "TWD", limit: MAX_MONTHS });
-        state.monthlySnapshots = (rows || []).map(normalizeSnapshot).sort((a, b) => a.key.localeCompare(b.key));
+        if(!owner || state.session?.userId!==owner || AurumCloud.auth.getUser()?.id!==owner)return [];
+        state.monthlySnapshots = (rows || []).map(normalizeSnapshot).filter(Boolean).sort((a, b) => a.key.localeCompare(b.key));
       } catch {
         // Keep current in-memory history if network/database is unavailable.
       }
@@ -2405,10 +6614,10 @@
     function calculateEtfAtMonth(raw, key) {
       const transactions = (Array.isArray(raw?.transactions) ? raw.transactions : [])
         .filter(item => onOrBeforeMonth(item.date, key))
-        .sort((a,b) => String(a.date || "").localeCompare(String(b.date || "")));
+        .sort(etfRecordOrder);
       const history = (Array.isArray(raw?.priceHistory) ? raw.priceHistory : [])
         .filter(item => onOrBeforeMonth(item.date, key))
-        .sort((a,b) => String(a.date || "").localeCompare(String(b.date || "")));
+        .sort(etfRecordOrder);
       const priceSnapshot = history.at(-1)?.prices || {};
       let deposits = 0, withdrawals = 0, impliedFunding = 0, cash = 0, externalPurchases = 0, externalSales = 0;
       const holdings = {};
@@ -2458,10 +6667,8 @@
         const itemKey = recordAccountingMonth(item);
         return itemKey && compareMonthKeys(itemKey, key) <= 0;
       });
-      const trades = (Array.isArray(raw?.trades) ? raw.trades : []).filter(trade => {
-        const closeKey = dateMonthKey(cfdTradeCloseDate(trade));
-        return normalizedToken(trade?.status) === "closed" && trade.result && closeKey && compareMonthKeys(closeKey, key) <= 0;
-      });
+      const all=raw?.trades||[],dates=cfdAccounting.settledTradeDates(all);
+      const trades=all.filter(t=>dates.has(t.id) && dates.get(t.id).slice(0,7)<=key);
       const depositsUsd = funding.filter(item => normalizedToken(item.type) === "deposit").reduce((sum,item) => sum + Math.abs(parseStoredAmount(item.amount)), 0);
       const withdrawalsUsd = funding.filter(item => normalizedToken(item.type) === "withdrawal").reduce((sum,item) => sum + Math.abs(parseStoredAmount(item.amount)), 0);
       const realisedUsd = trades.reduce((sum,trade) => sum + cfdTradeNet(trade), 0);
@@ -2474,13 +6681,13 @@
         contributedTwd += type === "deposit" ? basis : -basis;
       }
       const rateInfo = valuationRateForMonth("USD", key, funding, key === activeKey);
-      const valueTwd = accountUsd * rateInfo.rate;
+      const valueTwd = accountUsd!==0 && !rateInfo.rate ? NaN : accountUsd * rateInfo.rate;
       return { value: valueTwd, contributed: contributedTwd, profit: valueTwd - contributedTwd, estimated: rateInfo.estimated && Math.abs(accountUsd) > 0.0000001 };
     }
 
     function calculateCashAtMonth(raw, key, activeKey = null) {
       const result = cashAnalysisAtMonth(raw, key, key === activeKey);
-      return { value: result.currentValueTwd, contributed: result.contributedTwd, profit: result.profitLossTwd, estimated: result.estimated };
+      return { value: result.complete?result.currentValueTwd:NaN, contributed: result.contributedTwd, profit: result.profitLossTwd, estimated: result.estimated };
     }
 
     function monthlyFlowForKey(bundle, key) {
@@ -2488,8 +6695,13 @@
     }
 
     function reconstructedMonthlySeries() {
-      const bundle = getLocalModuleBundle();
-      const activeKey = activeAnalysisMonthKey(bundle);
+      const bundle={};
+      for(const name of investmentNames){
+        const snapshot=verifiedModule(name);
+        if(!snapshot)return [];
+        bundle[name]=extractCloudRaw(name,snapshot);
+      }
+      const activeKey = monthKey();
       state.analysisPeriodKey = activeKey;
       const startKey = earliestLedgerMonthKey(bundle);
       const keys = continuousMonthKeys(startKey, activeKey, MAX_MONTHS);
@@ -2497,7 +6709,8 @@
         const etf = calculateEtfAtMonth(bundle.etf, key);
         const cfd = calculateCfdAtMonth(bundle.cfd, key, activeKey);
         const cash = calculateCashAtMonth(bundle.cash_savings, key, activeKey);
-        const flow = monthlyFlowForKey(bundle, key);
+        const flow = verifiedFlows(key);
+        if(![etf.value,etf.contributed,cfd.value,cfd.contributed,cash.value,cash.contributed,flow.net].every(Number.isFinite))return null;
         const netWorth = normalizeZero(etf.value + cfd.value + cash.value);
         const totalContributed = normalizeZero(etf.contributed + cfd.contributed + cash.contributed);
         const profitLoss = normalizeZero(netWorth - totalContributed);
@@ -2508,7 +6721,7 @@
           netWorth,
           totalContributed,
           profitLoss,
-          roi: totalContributed > ZERO_EPSILON ? normalizeZero(profitLoss / totalContributed * 100) : 0,
+          roi: totalContributed > ZERO_EPSILON ? normalizeZero(profitLoss / totalContributed * 100) : null,
           etfValue: normalizeZero(etf.value),
           cfdValue: normalizeZero(cfd.value),
           cashValue: normalizeZero(cash.value),
@@ -2522,7 +6735,7 @@
             ? "Reconstructed from ledgers using transaction-time NTD contribution basis and the best stored valuation rate/price available for that month."
             : "Reconstructed from ledger and stored historical valuation data."
         };
-      });
+      }).filter(Boolean);
     }
 
     function validCorrectedSnapshot(item) {
@@ -2535,13 +6748,19 @@
       const activeKey = state.analysisPeriodKey || activeAnalysisMonthKey();
       const map = new Map(reconstructed.map(item => [item.key, deepClone(item)]));
       for (const item of state.monthlySnapshots) {
-        if (!validCorrectedSnapshot(item)) continue;
+        if (!validCorrectedSnapshot(item)){
+          if(item.calculationVersion==="3" && item.key<=activeKey && !map.has(item.key)){
+            const flow=verifiedFlows(item.key);
+            if(Number.isFinite(flow.net))map.set(item.key,{...item,deposits:flow.deposits,withdrawals:flow.withdrawals,netCapitalFlow:flow.net,estimated:true});
+          }
+          continue;
+        }
         if (compareMonthKeys(item.key, activeKey) > 0) continue;
         map.set(item.key, deepClone(item));
       }
       const current = currentSnapshotObject(activeKey);
-      if([current.netWorth,current.totalContributed,current.profitLoss,current.roi,current.netCapitalFlow].every(Number.isFinite)) map.set(current.key,current);
-      else map.delete(current.key);
+      if([current.netWorth,current.totalContributed,current.profitLoss,current.netCapitalFlow].every(Number.isFinite)) map.set(current.key,current);
+      else if(!map.get(current.key)?.generatedAt)map.delete(current.key);
       return [...map.values()].sort((a, b) => compareMonthKeys(a.key, b.key)).slice(-MAX_MONTHS);
     }
 
@@ -2549,7 +6768,7 @@
       return series.map((item, index) => {
         if (index === 0) return { ...item, rawGrowth: null, adjustedGrowth: null };
         const prev = series[index - 1];
-        const hasBase = Math.abs(prev.netWorth) > ZERO_EPSILON;
+        const hasBase = monthIndex(item.key)===monthIndex(prev.key)+1 && Math.abs(prev.netWorth) > ZERO_EPSILON;
         const rawGrowth = hasBase ? normalizeZero((item.netWorth - prev.netWorth) / prev.netWorth * 100) : null;
         const adjustedGrowth = hasBase ? normalizeZero((item.netWorth - prev.netWorth - item.netCapitalFlow) / prev.netWorth * 100) : null;
         return { ...item, rawGrowth, adjustedGrowth };
@@ -2569,18 +6788,19 @@
       const series = withGrowth(analysisSeries());
       const activeKey = state.analysisPeriodKey || activeAnalysisMonthKey();
       const matchedIndex = series.findIndex(item => item.key === activeKey);
-      const currentIndex = matchedIndex >= 0 ? matchedIndex : Math.max(0, series.length - 1);
+      const currentIndex = matchedIndex;
       const current = matchedIndex>=0 ? series[currentIndex] : null;
-      const previous = current && currentIndex > 0 ? series[currentIndex - 1] : null;
+      const previous = currentIndex>0 && monthIndex(current.key)===monthIndex(series[currentIndex-1].key)+1 ? series[currentIndex-1]:null;
 
       $("momGrowth").textContent = current?.rawGrowth == null ? "—" : formatPercent(current.rawGrowth);
       $("adjustedGrowth").textContent = current?.adjustedGrowth == null ? "—" : formatPercent(current.adjustedGrowth);
-      $("previousMonthValue").textContent = previous ? formatTwd(previous.netWorth) : "—";
+      $("previousMonthValue").textContent = previous && monthIndex(previous.key)+1===monthIndex(current.key) ? formatTwd(previous.netWorth) : "—";
       $("previousMonthLabel").textContent = previous ? previous.label : "No previous snapshot";
       $("momGrowthNote").textContent = previous ? `${previous.label} → ${current.label}` : "Needs a previous month";
       setMetricTone("momGrowthCard", current?.rawGrowth);
       setMetricTone("adjustedGrowthCard", current?.adjustedGrowth);
 
+      if(!current){$("monthDeposits").textContent="—";$("monthWithdrawals").textContent="—";}
       if (current?.key===activeKey) {
         $("monthDeposits").textContent = formatTwd(current.deposits);
         $("monthWithdrawals").textContent = formatTwd(current.withdrawals);
@@ -2591,7 +6811,7 @@
 
       const activeYear = current ? Number(current.key.slice(0, 4)) : Number(activeKey.slice(0, 4));
       const yearSeries = series.filter(item => Number(item.key.slice(0,4)) === activeYear && Number.isFinite(item.adjustedGrowth));
-      const ytd = yearSeries.length
+      const ytd = current && yearSeries.length===Number(current.key.slice(5))
         ? normalizeZero((yearSeries.reduce((factor, item) => factor * (1 + item.adjustedGrowth / 100), 1) - 1) * 100)
         : null;
       $("ytdGrowth").textContent = ytd == null ? "—" : formatPercent(ytd);
@@ -2631,7 +6851,7 @@
           <td>${formatTwd(item.withdrawals)}</td>
           <td class="${flow > 0 ? "pos" : flow < 0 ? "neg" : ""}">${formatTwd(flow)}</td>
           <td class="${profitLoss > 0 ? "pos" : profitLoss < 0 ? "neg" : ""}">${formatTwd(profitLoss)}</td>
-          <td>${formatPlainPercent(item.roi)}</td>
+          <td>${Number.isFinite(item.roi) ? formatPlainPercent(item.roi) : "—"}</td>
         </tr>`;
       }).join("");
     }
@@ -2663,7 +6883,7 @@
       destroyChart("netWorth");
       state.charts.netWorth = new Chart($("netWorthChart"), {
         type: "line",
-        data: { labels, datasets: [{ label: "Net worth (NTD)", data: series.map(item => item.netWorth), borderWidth: 2, tension: .25, pointRadius: 3 }] },
+        data: { labels, datasets: [{ label: "Investment value (NTD)", data: series.map(item => item.netWorth), borderWidth: 2, tension: .25, pointRadius: 3 }] },
         options: { ...common, plugins: { ...common.plugins, tooltip: { callbacks: { label: ctx => ` ${formatTwd(ctx.parsed.y)}` } } } }
       });
       $("netWorthEmpty").textContent = series.length < 2 ? "The first historical comparison appears after a second stored monthly snapshot." : "";
@@ -2703,11 +6923,146 @@
       $("flowEmpty").textContent = series.every(item => !item.deposits && !item.withdrawals) ? "No recorded capital flow is available for the displayed months." : "";
     }
 
+    function checkedProjectSnapshot(snapshot, owner) {
+      const profiles = snapshot?.register?.users;
+      const results = snapshot?.projectResults;
+      if (snapshot?.module !== "projects" || snapshot.ownerId !== owner ||
+          snapshot.version !== 1 || typeof snapshot.revision !== "string" || !snapshot.revision ||
+          !profiles || typeof profiles !== "object" || Array.isArray(profiles) ||
+          !Array.isArray(snapshot.projectFunding) || results?.ownerId !== owner ||
+          results.revision !== snapshot.revision || results.version !== 1 || !Array.isArray(results.projects)) {
+        throw Error("Projects has an incompatible register, owner or reporting revision.");
+      }
+      const ids = Object.keys(profiles);
+      const reportIds = new Set(results.projects.map(row => row?.projectId));
+      if (results.projects.length !== ids.length || ids.some(id =>
+          !id || ["__proto__", "prototype", "constructor"].includes(id) ||
+          typeof profiles[id]?.business !== "string" || !Array.isArray(profiles[id]?.transactions) ||
+          !reportIds.has(id))) {
+        throw Error("The project register and its reports do not match.");
+      }
+      // Use the same posting rules as Projects when checking linked deposits and reversals.
+      const docOnlyTypes=new Set(['quotation_issued','sales_order_received','purchase_order_issued','goods_received_note','delivery_note','proforma_invoice']);
+      function recordStatusOf(tx){
+        if(tx.voidedAt||tx.recordStatus==='Voided'||tx.reviewStatus==='Voided')return 'Voided';
+        const status=tx.recordStatus||tx.reviewStatus||'Draft';
+        if(status==='Approved'||status==='Finalized')return 'Finalised';
+        return status;
+      }
+      function isPostedTransaction(tx){
+        return ['Finalised','Corrected','Reversal'].includes(recordStatusOf(tx))&&!docOnlyTypes.has(tx.type);
+      }
+      const expected = Object.values(profiles).flatMap(project => project.transactions
+        .filter(isPostedTransaction).filter(tx => tx.budgetLink?.origin === "module")
+        .map(tx => tx.isReversalOf ? { ...tx.budgetLink, id: "reversal-" + tx.id,
+          kind: "withdrawal", date: tx.date, reverses: tx.budgetLink.id } : tx.budgetLink));
+      const byId = rows => [...rows].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+      if (expected.some(row => typeof row.id !== "string" || !row.id) ||
+          new Set(expected.map(row => row.id)).size !== expected.length ||
+          stableStringify(byId(expected)) !== stableStringify(byId(snapshot.projectFunding))) {
+        throw Error("Project funding references differ from the posted transactions.");
+      }
+      return snapshot;
+    }
+
+    function projectDraft(owner) {
+      const value = localStorage.getItem("aurum:projects:" + owner + ":draft");
+      return value ? checkedProjectSnapshot(JSON.parse(value), owner) : null;
+    }
+
+    async function loadProjectStatus(owner) {
+      state.projectRevision = null;
+      try {
+        const env = await AurumCloud.module.load("projects");
+        budgetKey(owner);
+        if (env?.source !== "cloud" || env.dirty) return false;
+        const snapshot = checkedProjectSnapshot(env.state, owner);
+        const draft = projectDraft(owner);
+        if (draft && draft.revision !== snapshot.revision) return false;
+        state.projectRevision = snapshot.revision;
+        return true;
+      } catch (error) {
+        budgetKey(owner);
+        return false;
+      }
+    }
+
+    function projectExport(owner) {
+      const cached = AurumCloud.module.getCached("projects")?.state;
+      const snapshot = cached ? checkedProjectSnapshot(cached, owner) : null;
+      const draft = projectDraft(owner);
+      return { snapshot: snapshot || draft, recovery: snapshot && draft &&
+        stableStringify(snapshot) !== stableStringify(draft) ? draft : null };
+    }
+
+    function mergeProjectBackup(existing, incoming, owner) {
+      checkedProjectSnapshot(incoming, owner);
+      if (!existing) return deepClone(incoming);
+      checkedProjectSnapshot(existing, owner);
+      const current = existing.register.users;
+      const added = [];
+      for (const [id, project] of Object.entries(incoming.register.users)) {
+        if (!Object.hasOwn(current, id)) added.push(id);
+        else if (stableStringify(current[id]) !== stableStringify(project)) {
+          throw Error("The backup and current register contain different records for project " + project.business +
+            ". Review the two copies in Projects before importing.");
+        }
+      }
+      if (!added.length) return null;
+      const newIds = new Set(added);
+      const users = { ...current, ...Object.fromEntries(added.map(id => [id, incoming.register.users[id]])) };
+      const addedFundingIds = new Set(added.flatMap(id => users[id].transactions
+        .filter(tx => tx.budgetLink?.origin === "module")
+        .map(tx => tx.isReversalOf ? "reversal-" + tx.id : tx.budgetLink.id)));
+      const funding = [...existing.projectFunding, ...incoming.projectFunding.filter(row => addedFundingIds.has(row.id))];
+      if (new Set(funding.map(row => row.id)).size !== funding.length) {
+        throw Error("Two projects use the same Budgeting funding reference. Review them before importing.");
+      }
+      const revision = crypto.randomUUID();
+      return { ...existing, revision, register: { ...existing.register, users }, projectFunding: funding,
+        projectResults: { ...existing.projectResults, revision, projects: [...existing.projectResults.projects,
+          ...incoming.projectResults.projects.filter(row => newIds.has(row.projectId))] } };
+    }
+
+    async function planProjectRestore(incoming, owner) {
+      checkedProjectSnapshot(incoming, owner);
+      const env = await AurumCloud.module.load("projects");
+      budgetKey(owner);
+      if (!AurumCloud.getStatus().online || (env && (env.source !== "cloud" || env.dirty))) {
+        throw Error("Load a synced Projects register before importing its backup.");
+      }
+      const revision = env?.state?.revision ?? null;
+      const draft = projectDraft(owner);
+      if (draft && draft.revision !== revision) throw Error("Open Projects to recover pending device edits before importing.");
+      return { revision, snapshot: mergeProjectBackup(env?.state, incoming, owner) };
+    }
+
+    function applyProjectRestore(plan, owner) {
+      if (!plan?.snapshot) return false;
+      budgetKey(owner);
+      const env = AurumCloud.module.getCached("projects");
+      const draft = projectDraft(owner);
+      if (env?.dirty || (env?.state?.revision ?? null) !== plan.revision || (draft && draft.revision !== plan.revision)) {
+        throw Error("Projects changed during import. Reload and retry.");
+      }
+      AurumCloud.module.autoSave("projects", plan.snapshot, { delayMs: AUTO_SAVE_DELAY_MS });
+      if (AurumCloud.module.getCached("projects")?.state?.revision !== plan.snapshot.revision) {
+        throw Error("Projects could not retain the restored revision. Reload before retrying.");
+      }
+      // The queue now holds the full snapshot. Match the Projects module's recovery copy.
+      localStorage.setItem("aurum:projects:" + owner + ":draft", JSON.stringify(plan.snapshot));
+      state.projectRevision = null;
+      return true;
+    }
+
     function buildExportBundle() {
+      const owner = state.session?.userId;
+      budgetKey(owner);
+      const projects = projectExport(owner);
       const bundle = getLocalModuleBundle();
       return {
         application: "Aurum Imperium Investment Tracker",
-        backupVersion: 3,
+        backupVersion: 4,
         appVersion: window.AURUM_SUPABASE_CONFIG?.APP_VERSION || "unknown",
         exportedAt: isoNow(),
         reportingCurrency: "TWD",
@@ -2721,9 +7076,11 @@
             }
             return moduleHasData(name,bundle[name])?[[name,{module:name,raw:deepClone(bundle[name])}]]:[];
           })),
+          ...(projects.snapshot ? { projects: deepClone(projects.snapshot) } : {}),
           ...(deviceBudget() ? { budgeting: deviceBudget() } : {}),
           unified: { schemaVersion: 1, calculationVersion: ANALYSIS_CALCULATION_VERSION, analysisPeriodKey: state.analysisPeriodKey || activeAnalysisMonthKey(), totals: deepClone(state.totals), currentMonthFlows: deepClone(state.currentFlows), updatedAt: isoNow() }
         },
+        projectRecoveryCopy: projects.recovery || undefined,
         deviceCopies:Object.fromEntries(investmentNames.flatMap(name=>{
           const base=AurumCloud.module.getCached(name)?.state;
           return base && moduleHasData(name,bundle[name]) && stableStringify(bundle[name])!==stableStringify(extractCloudRaw(name,base))
@@ -2746,10 +7103,13 @@
       anchor.click();
       anchor.remove();
       URL.revokeObjectURL(url);
-      showToast("JSON export complete", "Exported the current device ledgers and Unified history. " + (backup.modules.budgeting ? "Budgeting included." : "No device budget was available."));
+      showToast("JSON export complete", "Included: " + Object.keys(backup.modules).join(", ") + "." +
+        (backup.modules.projects ? "" : " No Projects register was available on this device.") +
+        (backup.projectRecoveryCopy ? " A separate Projects recovery copy is included." : ""));
     }
 
     function detectImportedModules(payload) {
+      if (payload?.module === "projects") return { projects: payload };
       if (payload?.module === "budgeting") return { budgeting: payload };
       if (payload?.modules && typeof payload.modules === "object") return payload.modules;
       if (Array.isArray(payload)) {
@@ -2771,7 +7131,7 @@
         netWorth: normalizeZero(m.netWorth ?? m.net_worth ?? 0),
         totalContributed: normalizeZero(m.totalContributed ?? m.total_contributed ?? 0),
         profitLoss: normalizeZero(m.profitLoss ?? m.profit_loss ?? 0),
-        roi: normalizeZero(m.roi ?? 0),
+        roi: Number.isFinite(m.roi) ? normalizeZero(m.roi) : null,
         etfValue: normalizeZero(m.etfValue ?? m.etf_value ?? 0),
         cfdValue: normalizeZero(m.cfdValue ?? m.cfd_value ?? 0),
         cashValue: normalizeZero(m.cashValue ?? m.cash_value ?? 0),
@@ -2782,27 +7142,37 @@
       };
     }
 
-    async function importPeriodSnapshots(rows) {
+    function checkedPeriod(row) {
+      const key = row.key || String(row.period_start || "").slice(0,7);
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(key)) throw Error("The backup contains an invalid snapshot month.");
+      const range = monthStartEnd(key);
+      const metrics = row.metrics || {
+        netWorth: row.netWorth,
+        totalContributed: row.totalContributed,
+        profitLoss: row.profitLoss,
+        roi: row.roi,
+        etfValue: row.etfValue,
+        cfdValue: row.cfdValue,
+        cashValue: row.cashValue,
+        monthlyDepositsTwd: row.deposits,
+        monthlyWithdrawalsTwd: row.withdrawals,
+        netCapitalFlowTwd: row.netCapitalFlow
+      };
+      if (!normalizeSnapshot({ period_start: key, metrics }) ||
+          (row.period_start && row.period_start !== range.start) || (row.period_end && row.period_end !== range.end)) {
+        throw Error("The monthly backup contains incomplete values or inconsistent period dates for " + key + ".");
+      }
+      return { key, range, metrics };
+    }
+
+    async function importPeriodSnapshots(rows, owner) {
       if (!Array.isArray(rows) || !rows.length) return 0;
       if (navigator.onLine && state.session?.userId && !state.monthlySnapshots.length) await loadMonthlySnapshots();
       const existingByKey = new Map((state.monthlySnapshots || []).map(row => [row.key, snapshotComparable(row)]));
       let count = 0;
       for (const row of rows) {
-        const key = row.key || String(row.period_start || "").slice(0,7);
-        if (!/^\d{4}-\d{2}$/.test(key)) continue;
-        const range = monthStartEnd(key);
-        const metrics = row.metrics || {
-          netWorth: row.netWorth,
-          totalContributed: row.totalContributed,
-          profitLoss: row.profitLoss,
-          roi: row.roi,
-          etfValue: row.etfValue,
-          cfdValue: row.cfdValue,
-          cashValue: row.cashValue,
-          monthlyDepositsTwd: row.deposits,
-          monthlyWithdrawalsTwd: row.withdrawals,
-          netCapitalFlowTwd: row.netCapitalFlow
-        };
+        budgetKey(owner);
+        const { key, range, metrics } = checkedPeriod(row);
         const incomingComparable = snapshotComparable({ key, metrics, calculationVersion: String(row.calculation_version ?? row.calculationVersion ?? "1") });
         const existingComparable = existingByKey.get(key);
         if (existingComparable && stableStringify(existingComparable) === stableStringify(incomingComparable)) continue;
@@ -2837,8 +7207,13 @@
       try { payload = JSON.parse(text); }
       catch { throw new Error("The selected file is not valid JSON."); }
 
+      if (payload?.periodSnapshots !== undefined) {
+        if (!Array.isArray(payload.periodSnapshots)) throw Error("The monthly backup must contain a list of periods.");
+        payload.periodSnapshots.forEach(checkedPeriod);
+      }
       const modules = detectImportedModules(payload);
       const names = Object.keys(modules);
+      if (payload.backupVersion && Number(payload.backupVersion) > 4) throw Error("This backup was written by a newer Unifier version.");
       if(payload?.profile?.ownerId && payload.profile.ownerId!==owner) throw Error("Backup belongs to a different account.");
       if(!state.cloudStoreCountKnown) throw Error("Load all modules before merging a backup.");
       for(const name of investmentNames){
@@ -2857,8 +7232,14 @@
         throw new Error("CFD evidence in this backup belongs to a different account.");
       }
       if (cfdEvidence && Object.keys(cfdEvidence).length && !state.cloudStoreCountKnown) throw new Error("Load all modules before restoring CFD evidence links.");
-      if (names.some(n=>!["etf","cfd","cash","cash_savings","unified","budgeting"].includes(n))) throw Error("Unrecognized module in this backup.");
+      if (names.some(n=>!["etf","cfd","cash","cash_savings","unified","budgeting","projects"].includes(n))) throw Error("Unrecognized module in this backup.");
       if (!names.length && !Array.isArray(payload?.periodSnapshots)) throw new Error("No recognizable ETF, CFD, Cash Savings or Unified backup data was found.");
+      let projectInput = modules.projects;
+      if (payload.projectRecoveryCopy) {
+        checkedProjectSnapshot(payload.projectRecoveryCopy, owner);
+        if (confirm("This backup contains a separate Projects recovery revision. Use that revision for Projects? Cancel selects the main register.")) projectInput = payload.projectRecoveryCopy;
+      }
+      const projectPlan = projectInput ? await planProjectRestore(projectInput, owner) : null;
       if (!confirm(`Merge data from ${file.name} into the currently signed-in profile? Existing records will be preserved where possible.`)) return;
 
       let restoredBudget = false;
@@ -2870,10 +7251,11 @@
         if (stableStringify(existing) !== stableStringify(incoming)) {
           if (existing && !confirm("Restore this entire budget snapshot in place of your current budget? Cancel to keep your current records.")) return;
           const restored = deepClone(incoming);
-          restored.updatedAt = isoNow();
+          // Preserve the source timestamp so replaying the same backup is idempotent.
           // The budget is a linked ledger. Restore its IDs and recorded FX rates together.
           const payload = budgetPayload(restored,owner,true);
-          localStorage.setItem(key + ":draft", restored.updatedAt);
+          budgetKey(owner);
+          localStorage.setItem(key + ":draft", isoNow());
           localStorage.setItem(key, JSON.stringify(restored));
           AurumCloud.module.autoSave("budgeting", payload, { delayMs: AUTO_SAVE_DELAY_MS });
           restoredBudget = true;
@@ -2884,6 +7266,7 @@
       let importedSnapshots = 0;
       let moduleChanged = false;
       try {
+        moduleChanged = applyProjectRestore(projectPlan, owner);
         for(const name of investmentNames){
           const incoming=modules[name] || (name==="cash_savings"?modules.cash:null);
           if(!incoming) continue;
@@ -2912,7 +7295,7 @@
           AurumCloud.module.autoSave(name,snapshot,{schemaVersion:snapshot.schemaVersion,delayMs:AUTO_SAVE_DELAY_MS});
           moduleChanged=true;
         }
-        importedSnapshots = await importPeriodSnapshots(payload.periodSnapshots || []);
+        importedSnapshots = await importPeriodSnapshots(payload.periodSnapshots || [], owner);
         await loadMonthlySnapshots();
         const afterFingerprint = bundleFingerprint();
         moduleChanged = moduleChanged || restoredBudget || beforeFingerprint !== afterFingerprint;
@@ -2979,7 +7362,7 @@
       if (!user) throw new Error("Sign in first.");
       const phrase = prompt("This permanently deletes this profile's Investment Tracker cloud financial data while keeping the Supabase account. Type DELETE CLOUD DATA to continue.");
       if (phrase !== "DELETE CLOUD DATA") return;
-      if (!confirm("Final confirmation: permanently delete ETF, CFD, Cash Savings, Budgeting, Unified snapshots, backups and evidence files from cloud storage for this authenticated user? The matching local financial cache will also be cleared so deleted cloud data cannot be uploaded again automatically.")) return;
+      if (!confirm("Final confirmation: permanently delete ETF, CFD, Cash Savings, Budgeting, Projects, Unified snapshots, backups and evidence files from cloud storage for this authenticated user? The matching local financial cache will also be cleared so deleted cloud data cannot be uploaded again automatically.")) return;
 
       setSyncState("Deleting cloud data…");
       const client = AurumCloud.getClient();
@@ -3009,6 +7392,8 @@
         clearAutoSaveTimer();
         state.suppressAutoSave = true;
         currentUserLocalKeys().forEach(key => localStorage.removeItem(key));
+        localStorage.removeItem("aurum:projects:" + userId + ":draft");
+        localStorage.removeItem("aurum:projects:" + userId + ":last-project");
         const prefix = window.AURUM_SUPABASE_CONFIG?.LOCAL_PREFIX || "aurum_imperium_cloud_v1";
         for (let i = localStorage.length - 1; i >= 0; i--) {
           const key = localStorage.key(i);

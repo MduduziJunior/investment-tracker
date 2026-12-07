@@ -90,7 +90,7 @@ body::before{
   <div class="panel hidden" id="holdings"><div class="panelhead"><div><span class="cap">HOLDINGS</span><h3>Current positions</h3></div><small>FIFO cost basis · online/saved/manual price fallback</small></div><div class="scroll"><table><thead><tr><th>ETF</th><th>UNITS</th><th>AVG. FIFO COST</th><th>MARKET PRICE</th><th>MARKET VALUE</th><th>TOTAL RETURN</th><th>PRICE</th></tr></thead><tbody id="holdbody"></tbody></table><div class="empty" id="holdempty">No holdings yet. Add a cash deposit and your first ETF purchase.</div></div></div>
 
 <details class="panel"><summary><b>Budgeting funding and statements</b></summary>
-<p>Record reserve deposits, withdrawals, external purchases and external sale proceeds in <a href="../budgeting/index.html">Budgeting → Transfers</a>. Link each movement once. Purchases or sales using ETF reserve cash stay inside the portfolio.</p>
+<p>Choose “Fund from” for a reserve deposit or an externally funded purchase. Select an existing Budgeting reference for withdrawals and externally settled sales. <a href="../budgeting/index.html?reconcile=etf">Month-end reconciliation</a></p>
 <button type="button" class="btn" id="loadBudgetRefs">Load Budgeting references</button><p id="etfBudgetStatus" role="status">References have not been loaded.</p>
 <div class="grid"><label>Existing ETF posting<select id="attachRecord"></select></label><label>Funding reference<select id="attachRef"></select></label><label>TWD per transfer currency, if neither currency is TWD<input id="attachRate" type="number" step="any"></label></div>
 <button class="btn" type="button" id="attachBtn">Match or update posting</button>
@@ -114,7 +114,4145 @@ body::before{
 <label>TWD per source currency when neither currency is TWD<input id="postingRate" type="number" step="any"></label><button class="btn" type="button" id="formLoadRefs">Load references</button></fieldset><div class="grid"><label>Date<input id="date" type="date" required></label><div id="etffields" style="display:contents"><label>ETF<select id="ticker"></select></label><label>ETF name<input id="name" readonly></label><label>Exchange<input id="exchange" readonly value="TWSE"></label><label id="cashRouteWrap"><span id="cashRouteLabel">Purchase funding source</span><select id="cashRoute"><option value="external">External purchase account (normal)</option><option value="reserve">ETF reserve cash (special)</option></select></label><label id="purchaseTotalWrap">Total cash used, including fees<input id="purchaseTotal" type="number" min="0" step="any" placeholder="Total paid for the ETF purchase"></label><label id="qtyWrap">Units<input id="qty" type="number" min="0" step="any"></label><label id="priceWrap">Actual Cathay execution price / unit<input id="price" type="number" min="0" step="any"></label><label id="feesWrap">Trading fees<input id="txfees" type="number" min="0" step="any" value="0"></label><div class="pricehelper"><div><span class="cap">CURRENT VALUATION PRICE</span><b id="onlineUnitPrice">Select an ETF to check the latest price.</b><small>Online Taiwan-market data has first authority. Manual Cathay and execution prices are preserved as fallbacks without changing historical purchase costs.</small></div><div><span class="cap" id="executionPriceLabel">EXECUTION PRICE / UNIT</span><b id="executionUnitPrice">NT$0</b><small id="executionPriceHelp">The actual price paid for one ETF unit before fees.</small></div><div><span class="cap" id="effectiveCostLabel">EFFECTIVE COST / UNIT</span><b id="effectiveUnitCost">NT$0</b><small id="effectiveCostHelp">For purchases: (units × execution price + buy fees) ÷ units.</small></div><div><span class="cap" id="cashMovementLabel">TOTAL PURCHASE COST / NET SALE PROCEEDS</span><b id="tradeCashMovement">NT$0</b><small id="cashMovementHelp">The selected route decides whether ETF reserve cash changes.</small></div><div><span class="cap">AVAILABLE ETF RESERVE CASH</span><b id="availableFormCash">NT$0</b><small>Emergency/backup ETF cash. It changes only when the special reserve-cash route is selected, or for deposits, withdrawals, dividends and cash fees.</small></div><div><span class="cap">UNITS OWNED ON DATE</span><b id="unitsOwnedPreview">0</b><small id="unitsOwnedHelp">For sales, the requested units cannot exceed the units owned on the selected date.</small></div><div><span class="cap">ETF RESERVE CASH AFTER TRANSACTION</span><b id="cashAfterTrade">NT$0</b><small id="cashAfterHelp">Normal external trades do not change ETF reserve cash.</small></div></div></div><label id="amountwrap">Amount<input id="amount" type="number" min="0" step="any"></label><label>Currency<select id="currency"><option value="TWD">NTD (TWD)</option></select></label><label class="wide">Note<input id="note"></label></div><div class="formactions"><button class="btn" type="button" data-close-form>Cancel</button><button class="btn primary" type="submit" data-mutation>Save transaction</button></div></form></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="../../shared/supabase-config.js"></script>
-<script src="../../shared/aurum-cloud.js"></script>
+<script data-included="shared/aurum-cloud.js">
+(() => {
+  "use strict";
+
+  /*
+   * ============================================================
+   * AURUM IMPERIUM INVESTMENT TRACKER
+   * SHARED CLOUD ENGINE
+   * ============================================================
+   *
+   * Responsibilities:
+   *
+   * - Initialise Supabase
+   * - Authentication/session access
+   * - Profile loading
+   * - Per-device identity
+   * - Module state cloud save/load
+   * - Record-level save/load
+   * - localStorage offline cache
+   * - Offline write queue
+   * - Automatic reconnect sync
+   * - Revision/conflict protection
+   * - Module settings
+   * - Monthly/quarterly/yearly snapshots
+   * - Schema compatibility
+   * - Cloud backup foundation
+   * - Sync diagnostics
+   * - Future module compatibility
+   *
+   * IMPORTANT:
+   *
+   * This file contains NO Supabase credentials.
+   * Credentials live in:
+   *
+   * shared/supabase-config.js
+   *
+   * ============================================================
+   */
+
+
+  // ============================================================
+  // CONFIGURATION
+  // ============================================================
+
+  const CONFIG = window.AURUM_SUPABASE_CONFIG;
+
+  if (!CONFIG) {
+    throw new Error(
+      "Aurum Cloud: supabase-config.js must load before aurum-cloud.js"
+    );
+  }
+
+
+  // ============================================================
+  // INTERNAL STATE
+  // ============================================================
+
+  const INTERNAL = {
+
+    client: null,
+
+    initialized: false,
+    initializing: null,
+
+    session: null,
+    user: null,
+    profile: null,
+
+    deviceId: null,
+
+    online:
+      typeof navigator === "undefined"
+        ? true
+        : navigator.onLine !== false,
+
+    syncing: false,
+
+    lastSync: null,
+    lastError: null,
+
+    authSubscription: null,
+
+    listenersAttached: false,
+
+    autoSaveTimers: new Map()
+
+  };
+
+
+  // ============================================================
+  // GENERAL UTILITIES
+  // ============================================================
+
+  function nowISO() {
+    return new Date().toISOString();
+  }
+
+
+  function safeParse(value, fallback = null) {
+
+    if (
+      value === null ||
+      value === undefined ||
+      value === ""
+    ) {
+      return fallback;
+    }
+
+    try {
+      return JSON.parse(value);
+    } catch {
+      return fallback;
+    }
+
+  }
+
+
+  function clone(value) {
+
+    if (value === undefined) {
+      return undefined;
+    }
+
+    if (
+      typeof structuredClone === "function"
+    ) {
+      try {
+        return structuredClone(value);
+      } catch {
+        // Fall through.
+      }
+    }
+
+    return JSON.parse(
+      JSON.stringify(value)
+    );
+
+  }
+
+
+  function randomId(prefix = "id") {
+
+    if (
+      window.crypto &&
+      typeof window.crypto.randomUUID === "function"
+    ) {
+      return `${prefix}_${window.crypto.randomUUID()}`;
+    }
+
+    return (
+      prefix +
+      "_" +
+      Date.now().toString(36) +
+      "_" +
+      Math.random()
+        .toString(36)
+        .slice(2, 12)
+    );
+
+  }
+
+
+  function cleanText(value) {
+
+    return String(value ?? "")
+      .trim();
+
+  }
+
+
+  function requireText(value, name) {
+
+    const result = cleanText(value);
+
+    if (!result) {
+      throw new Error(
+        `Aurum Cloud: ${name} is required.`
+      );
+    }
+
+    return result;
+
+  }
+
+
+  function isNetworkError(error) {
+
+    if (!error) {
+      return false;
+    }
+
+    if (
+      typeof navigator !== "undefined" &&
+      navigator.onLine === false
+    ) {
+      return true;
+    }
+
+    const message =
+      String(
+        error.message ||
+        error.error_description ||
+        error
+      ).toLowerCase();
+
+    return (
+      message.includes("failed to fetch") ||
+      message.includes("networkerror") ||
+      message.includes("network error") ||
+      message.includes("load failed") ||
+      message.includes("fetch failed") ||
+      message.includes("connection")
+    );
+
+  }
+
+
+  function isRevisionConflict(error) {
+
+    if (!error) {
+      return false;
+    }
+
+    const message =
+      String(
+        error.message ||
+        error.details ||
+        error
+      );
+
+    return message.includes(
+      "REVISION_CONFLICT"
+    );
+
+  }
+
+
+  function normaliseSupabaseRow(data) {
+
+    if (!data) {
+      return null;
+    }
+
+    if (Array.isArray(data)) {
+      return data[0] || null;
+    }
+
+    return data;
+
+  }
+
+
+  function getSupabaseSDK() {
+
+    if (
+      !window.supabase ||
+      typeof window.supabase.createClient !== "function"
+    ) {
+      throw new Error(
+        "Aurum Cloud: Supabase JavaScript library is not loaded."
+      );
+    }
+
+    return window.supabase;
+
+  }
+
+
+  // ============================================================
+  // LOCAL STORAGE HELPERS
+  // ============================================================
+
+  function safeLocalGet(key) {
+
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+
+  }
+
+
+  function safeLocalSet(
+    key,
+    value
+  ) {
+
+    try {
+
+      localStorage.setItem(
+        key,
+        value
+      );
+
+      return true;
+
+    } catch (error) {
+
+      INTERNAL.lastError = error;
+
+      emit(
+        "local-storage-error",
+        {
+          key,
+          error: String(
+            error?.message || error
+          )
+        }
+      );
+
+      return false;
+
+    }
+
+  }
+
+
+  function safeLocalRemove(key) {
+
+    try {
+      localStorage.removeItem(key);
+      return true;
+    } catch {
+      return false;
+    }
+
+  }
+
+
+  // ============================================================
+  // DEVICE IDENTITY
+  // ============================================================
+
+  function getDeviceId() {
+
+    if (INTERNAL.deviceId) {
+      return INTERNAL.deviceId;
+    }
+
+    let deviceId =
+      safeLocalGet(
+        CONFIG.LOCAL_KEYS.DEVICE_ID
+      );
+
+    if (!deviceId) {
+
+      deviceId =
+        randomId("device");
+
+      safeLocalSet(
+        CONFIG.LOCAL_KEYS.DEVICE_ID,
+        deviceId
+      );
+
+    }
+
+    INTERNAL.deviceId =
+      deviceId;
+
+    return deviceId;
+
+  }
+
+
+  function getDeviceMetadata() {
+
+    return {
+
+      device_id:
+        getDeviceId(),
+
+      platform:
+        navigator.platform || null,
+
+      browser:
+        navigator.userAgent || null,
+
+      app_version:
+        CONFIG.APP_VERSION,
+
+      supported_schema_versions: {
+        app:
+          CONFIG.APP_SCHEMA_VERSION,
+        contract:
+          CONFIG.CLOUD_CONTRACT_VERSION
+      },
+
+      capabilities: {
+        localStorage: true,
+        online:
+          navigator.onLine !== false,
+        storageEvidence: true,
+        offlineQueue: true,
+        revisionProtection: true
+      },
+
+      metadata: {
+        language:
+          navigator.language || null
+      },
+
+      last_seen_at:
+        nowISO()
+
+    };
+
+  }
+
+
+  // ============================================================
+  // USER-SCOPED LOCAL CACHE KEYS
+  // ============================================================
+
+  function requireUserId() {
+
+    const id =
+      INTERNAL.user?.id;
+
+    if (!id) {
+      throw new Error(
+        "Aurum Cloud: authenticated user required."
+      );
+    }
+
+    return id;
+
+  }
+
+
+  function moduleCacheKey(
+    userId,
+    moduleName
+  ) {
+
+    return (
+      `${CONFIG.LOCAL_PREFIX}` +
+      `:module:${userId}:${moduleName}`
+    );
+
+  }
+
+
+  function recordCacheKey(
+    userId,
+    moduleName,
+    recordType,
+    recordId
+  ) {
+
+    return (
+      `${CONFIG.LOCAL_PREFIX}` +
+      `:record:${userId}` +
+      `:${moduleName}` +
+      `:${recordType}` +
+      `:${recordId}`
+    );
+
+  }
+
+
+  function recordIndexKey(
+    userId,
+    moduleName,
+    recordType
+  ) {
+
+    return (
+      `${CONFIG.LOCAL_PREFIX}` +
+      `:record-index:${userId}` +
+      `:${moduleName}` +
+      `:${recordType}`
+    );
+
+  }
+
+
+  function queueKey(userId) {
+
+    return (
+      `${CONFIG.LOCAL_KEYS.SYNC_QUEUE}` +
+      `:${userId}`
+    );
+
+  }
+
+
+  function lastSyncKey(userId) {
+
+    return (
+      `${CONFIG.LOCAL_KEYS.LAST_SYNC}` +
+      `:${userId}`
+    );
+
+  }
+
+
+  // ============================================================
+  // EVENT SYSTEM
+  // ============================================================
+
+  function getQueueLength() {
+
+    if (!INTERNAL.user?.id) {
+      return 0;
+    }
+
+    return getQueue(
+      INTERNAL.user.id
+    ).length;
+
+  }
+
+
+  function getStatus() {
+
+    return {
+
+      initialized:
+        INTERNAL.initialized,
+
+      online:
+        INTERNAL.online,
+
+      authenticated:
+        Boolean(
+          INTERNAL.user?.id
+        ),
+
+      userId:
+        INTERNAL.user?.id || null,
+
+      username:
+        INTERNAL.profile?.username || null,
+
+      deviceId:
+        getDeviceId(),
+
+      syncing:
+        INTERNAL.syncing,
+
+      queuedChanges:
+        getQueueLength(),
+
+      lastSync:
+        INTERNAL.lastSync,
+
+      lastError:
+        INTERNAL.lastError
+          ? String(
+              INTERNAL.lastError.message ||
+              INTERNAL.lastError
+            )
+          : null
+
+    };
+
+  }
+
+
+  function emit(
+    type,
+    detail = {}
+  ) {
+
+    const payload = {
+      ...getStatus(),
+      ...detail
+    };
+
+    try {
+
+      window.dispatchEvent(
+        new CustomEvent(
+          `aurum-cloud:${type}`,
+          {
+            detail: payload
+          }
+        )
+      );
+
+    } catch {
+      // Ignore UI event failures.
+    }
+
+  }
+
+
+  // ============================================================
+  // MODULE LOCAL CACHE
+  // ============================================================
+
+  function readModuleCache(
+    userId,
+    moduleName
+  ) {
+
+    return safeParse(
+      safeLocalGet(
+        moduleCacheKey(
+          userId,
+          moduleName
+        )
+      ),
+      null
+    );
+
+  }
+
+
+  function writeModuleCache(
+    userId,
+    moduleName,
+    envelope
+  ) {
+
+    return safeLocalSet(
+      moduleCacheKey(
+        userId,
+        moduleName
+      ),
+      JSON.stringify(
+        envelope
+      )
+    );
+
+  }
+
+
+  // ============================================================
+  // RECORD LOCAL CACHE
+  // ============================================================
+
+  function readRecordIndex(
+    userId,
+    moduleName,
+    recordType
+  ) {
+
+    return safeParse(
+      safeLocalGet(
+        recordIndexKey(
+          userId,
+          moduleName,
+          recordType
+        )
+      ),
+      []
+    ) || [];
+
+  }
+
+
+  function writeRecordIndex(
+    userId,
+    moduleName,
+    recordType,
+    ids
+  ) {
+
+    return safeLocalSet(
+      recordIndexKey(
+        userId,
+        moduleName,
+        recordType
+      ),
+      JSON.stringify(
+        Array.from(
+          new Set(ids)
+        )
+      )
+    );
+
+  }
+
+
+  function writeRecordCache(
+    userId,
+    moduleName,
+    recordType,
+    recordId,
+    envelope
+  ) {
+
+    safeLocalSet(
+      recordCacheKey(
+        userId,
+        moduleName,
+        recordType,
+        recordId
+      ),
+      JSON.stringify(
+        envelope
+      )
+    );
+
+
+    const index =
+      readRecordIndex(
+        userId,
+        moduleName,
+        recordType
+      );
+
+
+    if (
+      !index.includes(recordId)
+    ) {
+
+      index.push(recordId);
+
+      writeRecordIndex(
+        userId,
+        moduleName,
+        recordType,
+        index
+      );
+
+    }
+
+  }
+
+
+  function readRecordCache(
+    userId,
+    moduleName,
+    recordType,
+    recordId
+  ) {
+
+    return safeParse(
+      safeLocalGet(
+        recordCacheKey(
+          userId,
+          moduleName,
+          recordType,
+          recordId
+        )
+      ),
+      null
+    );
+
+  }
+
+
+  // ============================================================
+  // OFFLINE QUEUE
+  // ============================================================
+
+  function getQueue(userId) {
+
+    return safeParse(
+      safeLocalGet(
+        queueKey(userId)
+      ),
+      []
+    ) || [];
+
+  }
+
+
+  function saveQueue(
+    userId,
+    queue
+  ) {
+
+    if (!safeLocalSet(queueKey(userId), JSON.stringify(queue))) throw Error("Device storage could not retain the pending sync queue.");
+
+    emit(
+      "queue-changed",
+      {
+        queuedChanges:
+          queue.length
+      }
+    );
+
+  }
+
+
+  function operationIdentity(op) {
+
+    switch (op.kind) {
+
+      case "module-state":
+        return (
+          `module-state:` +
+          `${op.moduleName}`
+        );
+
+      case "module-record":
+        return (
+          `module-record:` +
+          `${op.moduleName}:` +
+          `${op.recordType}:` +
+          `${op.recordId}`
+        );
+
+      case "setting":
+        return (
+          `setting:` +
+          `${op.moduleName}:` +
+          `${op.settingKey}`
+        );
+
+      case "snapshot":
+        return (
+          `snapshot:` +
+          `${op.moduleName}:` +
+          `${op.periodType}:` +
+          `${op.periodStart}:` +
+          `${op.periodEnd}:` +
+          `${op.snapshotType}:` +
+          `${op.reportingCurrency}:` +
+          `${op.calculationVersion}`
+        );
+
+      default:
+        return op.id;
+
+    }
+
+  }
+
+
+  function enqueueOperation(op) {
+
+    const userId =
+      requireUserId();
+
+    const queue =
+      getQueue(userId);
+
+    const identity =
+      operationIdentity(op);
+
+
+    const existingIndex =
+      queue.findIndex(
+        item =>
+          operationIdentity(item) ===
+          identity
+      );
+
+
+    if (existingIndex >= 0) {
+
+      const previous =
+        queue[existingIndex];
+
+      /*
+       * Keep the ORIGINAL expected revision.
+       *
+       * Example:
+       *
+       * Cloud revision = 5
+       *
+       * Offline edit A
+       * Offline edit B
+       * Offline edit C
+       *
+       * All three edits still descend from cloud revision 5.
+       */
+
+      queue[existingIndex] = {
+
+        ...previous,
+        ...clone(op),
+        editToken: randomId("edit"),
+
+        id:
+          previous.id,
+
+        expectedRevision:
+          previous.expectedRevision,
+
+        queuedAt:
+          previous.queuedAt,
+
+        updatedAt:
+          nowISO()
+
+      };
+
+    } else {
+
+      queue.push({
+
+        id:
+          randomId("sync"),
+
+        userId,
+
+        queuedAt:
+          nowISO(),
+
+        attempts: 0,
+        editToken: randomId("edit"),
+
+        ...clone(op)
+
+      });
+
+    }
+
+
+    saveQueue(
+      userId,
+      queue
+    );
+
+    return queue.length;
+
+  }
+
+
+  // ============================================================
+  // SUPABASE CLIENT INITIALISATION
+  // ============================================================
+
+  async function initialize() {
+
+    if (
+      INTERNAL.initialized
+    ) {
+      return API;
+    }
+
+
+    if (
+      INTERNAL.initializing
+    ) {
+      return INTERNAL.initializing;
+    }
+
+
+    INTERNAL.initializing =
+      (async () => {
+
+        const validation =
+          typeof window
+            .AURUM_VALIDATE_SUPABASE_CONFIG ===
+          "function"
+            ? window
+                .AURUM_VALIDATE_SUPABASE_CONFIG()
+            : {
+                valid: true,
+                errors: []
+              };
+
+
+        if (!validation.valid) {
+
+          throw new Error(
+            validation.errors.join(" ")
+          );
+
+        }
+
+
+        const sdk =
+          getSupabaseSDK();
+
+
+        INTERNAL.client =
+          sdk.createClient(
+            CONFIG.SUPABASE_URL,
+            CONFIG.SUPABASE_PUBLISHABLE_KEY,
+            {
+              auth: {
+
+                persistSession: true,
+
+                autoRefreshToken: true,
+
+                detectSessionInUrl: true,
+
+                storageKey:
+                  `${CONFIG.LOCAL_PREFIX}_auth`
+
+              }
+            }
+          );
+
+
+        const {
+          data,
+          error
+        } =
+          await INTERNAL.client
+            .auth
+            .getSession();
+
+
+        if (error) {
+          throw error;
+        }
+
+
+        INTERNAL.session =
+          data?.session || null;
+
+        INTERNAL.user =
+          data?.session?.user || null;
+
+
+        INTERNAL.lastSync =
+          INTERNAL.user?.id
+            ? safeLocalGet(
+                lastSyncKey(
+                  INTERNAL.user.id
+                )
+              )
+            : null;
+
+
+        attachBrowserListeners();
+
+        attachAuthListener();
+
+
+        INTERNAL.initialized = true;
+
+
+        if (
+          INTERNAL.user?.id
+        ) {
+
+          await loadProfile()
+            .catch(() => null);
+
+          await registerInstallation()
+            .catch(() => null);
+
+        }
+
+
+        emit(
+          "ready"
+        );
+
+
+        if (
+          INTERNAL.online &&
+          INTERNAL.user?.id
+        ) {
+
+          setTimeout(
+            () => {
+              flushQueue()
+                .catch(() => null);
+            },
+            0
+          );
+
+        }
+
+
+        return API;
+
+      })();
+
+
+    try {
+
+      return await
+        INTERNAL.initializing;
+
+    } finally {
+
+      INTERNAL.initializing =
+        null;
+
+    }
+
+  }
+
+
+  function requireClient() {
+
+    if (!INTERNAL.client) {
+
+      throw new Error(
+        "Aurum Cloud has not been initialised."
+      );
+
+    }
+
+    return INTERNAL.client;
+
+  }
+
+
+  // ============================================================
+  // AUTH STATE
+  // ============================================================
+
+  function attachAuthListener() {
+
+    if (
+      INTERNAL.authSubscription
+    ) {
+      return;
+    }
+
+
+    const client =
+      requireClient();
+
+
+    const result =
+      client.auth
+        .onAuthStateChange(
+          (
+            event,
+            session
+          ) => {
+
+            /*
+             * Supabase recommends avoiding complex awaited
+             * Supabase calls directly inside this callback.
+             */
+
+            setTimeout(
+              async () => {
+
+                INTERNAL.session =
+                  session || null;
+
+                INTERNAL.user =
+                  session?.user || null;
+
+                INTERNAL.profile =
+                  null;
+
+
+                if (
+                  INTERNAL.user?.id
+                ) {
+
+                  INTERNAL.lastSync =
+                    safeLocalGet(
+                      lastSyncKey(
+                        INTERNAL.user.id
+                      )
+                    );
+
+
+                  await loadProfile()
+                    .catch(() => null);
+
+                  await registerInstallation()
+                    .catch(() => null);
+
+
+                  if (
+                    INTERNAL.online
+                  ) {
+
+                    flushQueue()
+                      .catch(() => null);
+
+                  }
+
+                }
+
+
+                emit(
+                  "auth-changed",
+                  {
+                    authEvent:
+                      event
+                  }
+                );
+
+              },
+              0
+            );
+
+          }
+        );
+
+
+    INTERNAL.authSubscription =
+      result?.data?.subscription ||
+      null;
+
+  }
+
+
+  // ============================================================
+  // BROWSER ONLINE / OFFLINE EVENTS
+  // ============================================================
+
+  function attachBrowserListeners() {
+
+    if (
+      INTERNAL.listenersAttached
+    ) {
+      return;
+    }
+
+
+    window.addEventListener(
+      "online",
+      () => {
+
+        INTERNAL.online = true;
+
+        emit(
+          "online"
+        );
+
+
+        if (
+          INTERNAL.user?.id
+        ) {
+
+          flushQueue()
+            .catch(
+              error => {
+                INTERNAL.lastError =
+                  error;
+
+                emit(
+                  "sync-error",
+                  {
+                    error:
+                      String(
+                        error?.message ||
+                        error
+                      )
+                  }
+                );
+              }
+            );
+
+        }
+
+      }
+    );
+
+
+    window.addEventListener(
+      "offline",
+      () => {
+
+        INTERNAL.online =
+          false;
+
+        emit(
+          "offline"
+        );
+
+      }
+    );
+
+
+    INTERNAL.listenersAttached =
+      true;
+
+  }
+
+
+  // ============================================================
+  // AUTH API
+  // ============================================================
+
+  async function signUp({
+    email,
+    password,
+    username,
+    displayName
+  }) {
+
+    await initialize();
+
+
+    email =
+      requireText(
+        email,
+        "email"
+      );
+
+    password =
+      requireText(
+        password,
+        "password"
+      );
+
+    username =
+      requireText(
+        username,
+        "username"
+      );
+
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .auth
+        .signUp({
+
+          email,
+
+          password,
+
+          options: {
+
+            data: {
+
+              username,
+
+              display_name:
+                cleanText(
+                  displayName
+                ) || username
+
+            }
+
+          }
+
+        });
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    return data;
+
+  }
+
+
+  async function signIn({
+    email,
+    password
+  }) {
+
+    await initialize();
+
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .auth
+        .signInWithPassword({
+
+          email:
+            requireText(
+              email,
+              "email"
+            ),
+
+          password:
+            requireText(
+              password,
+              "password"
+            )
+
+        });
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    return data;
+
+  }
+
+
+  async function signOut() {
+
+    await initialize();
+
+
+    const {
+      error
+    } =
+      await INTERNAL.client
+        .auth
+        .signOut({
+          scope: "local"
+        });
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    INTERNAL.session =
+      null;
+
+    INTERNAL.user =
+      null;
+
+    INTERNAL.profile =
+      null;
+
+    INTERNAL.lastSync =
+      null;
+
+
+    emit(
+      "signed-out"
+    );
+
+
+    return true;
+
+  }
+
+
+  function getSession() {
+    return INTERNAL.session;
+  }
+
+
+  function getUser() {
+    return INTERNAL.user;
+  }
+
+
+  // ============================================================
+  // PROFILE
+  // ============================================================
+
+  async function loadProfile() {
+
+    await initialize();
+
+
+    const userId =
+      requireUserId();
+
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .from(
+          CONFIG.TABLES.PROFILE
+        )
+        .select("*")
+        .eq(
+          "user_id",
+          userId
+        )
+        .maybeSingle();
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    if (data) {
+
+      INTERNAL.profile =
+        data;
+
+      emit(
+        "profile-loaded"
+      );
+
+      return clone(data);
+
+    }
+
+
+    /*
+     * Normally the database signup trigger creates this row.
+     *
+     * This is only a safety fallback.
+     */
+
+    const username =
+      INTERNAL.user
+        ?.user_metadata
+        ?.username ||
+      `user_${userId.slice(0, 8)}`;
+
+
+    const displayName =
+      INTERNAL.user
+        ?.user_metadata
+        ?.display_name ||
+      username;
+
+
+    const {
+      data: created,
+      error: createError
+    } =
+      await INTERNAL.client
+        .from(
+          CONFIG.TABLES.PROFILE
+        )
+        .upsert(
+          {
+            user_id:
+              userId,
+
+            username,
+
+            display_name:
+              displayName
+          },
+          {
+            onConflict:
+              "user_id"
+          }
+        )
+        .select("*")
+        .single();
+
+
+    if (createError) {
+      throw createError;
+    }
+
+
+    INTERNAL.profile =
+      created;
+
+
+    return clone(created);
+
+  }
+
+
+  function getProfile() {
+    return clone(
+      INTERNAL.profile
+    );
+  }
+
+
+  // ============================================================
+  // CLIENT INSTALLATION
+  // ============================================================
+
+  async function registerInstallation() {
+
+    await initialize();
+
+
+    const userId =
+      requireUserId();
+
+
+    if (!INTERNAL.online) {
+      return null;
+    }
+
+
+    const metadata =
+      getDeviceMetadata();
+
+
+    const row = {
+
+      user_id:
+        userId,
+
+      ...metadata
+
+    };
+
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .from(
+          CONFIG.TABLES
+            .CLIENT_INSTALLATIONS
+        )
+        .upsert(
+          row,
+          {
+            onConflict:
+              "user_id,device_id"
+          }
+        )
+        .select("*")
+        .single();
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    return data;
+
+  }
+
+
+  // ============================================================
+  // SYNC EVENT LOGGING
+  // ============================================================
+
+  async function logSyncEvent({
+    moduleName = null,
+    eventType,
+    status = null,
+    revision = null,
+    details = {}
+  }) {
+
+    if (
+      !INTERNAL.online ||
+      !INTERNAL.user?.id ||
+      !INTERNAL.client
+    ) {
+      return null;
+    }
+
+
+    try {
+
+      const {
+        data,
+        error
+      } =
+        await INTERNAL.client
+          .from(
+            CONFIG.TABLES.SYNC_EVENTS
+          )
+          .insert({
+
+            user_id:
+              INTERNAL.user.id,
+
+            module_name:
+              moduleName,
+
+            device_id:
+              getDeviceId(),
+
+            event_type:
+              eventType,
+
+            status,
+
+            revision,
+
+            details,
+
+            client_time:
+              nowISO()
+
+          })
+          .select("*")
+          .single();
+
+
+      if (error) {
+        return null;
+      }
+
+
+      return data;
+
+    } catch {
+
+      return null;
+
+    }
+
+  }
+
+
+  // ============================================================
+  // CONFLICT RECORDING
+  // ============================================================
+
+  async function recordConflict(
+    operation,
+    error
+  ) {
+
+    if (
+      !INTERNAL.online ||
+      !INTERNAL.user?.id
+    ) {
+      return null;
+    }
+
+
+    let cloudPayload =
+      null;
+
+    let cloudRevision =
+      null;
+
+
+    try {
+
+      if (
+        operation.kind ===
+        "module-state"
+      ) {
+
+        const {
+          data
+        } =
+          await INTERNAL.client
+            .from(
+              CONFIG.TABLES
+                .MODULE_STATE
+            )
+            .select(
+              "state,revision"
+            )
+            .eq(
+              "module_name",
+              operation.moduleName
+            )
+            .maybeSingle();
+
+
+        cloudPayload =
+          data?.state || null;
+
+        cloudRevision =
+          data?.revision || null;
+
+      }
+
+
+      if (
+        operation.kind ===
+        "module-record"
+      ) {
+
+        const {
+          data
+        } =
+          await INTERNAL.client
+            .from(
+              CONFIG.TABLES
+                .MODULE_RECORDS
+            )
+            .select(
+              "payload,revision"
+            )
+            .eq(
+              "module_name",
+              operation.moduleName
+            )
+            .eq(
+              "record_type",
+              operation.recordType
+            )
+            .eq(
+              "record_id",
+              operation.recordId
+            )
+            .maybeSingle();
+
+
+        cloudPayload =
+          data?.payload || null;
+
+        cloudRevision =
+          data?.revision || null;
+
+      }
+
+    } catch {
+      // Conflict record can still be created.
+    }
+
+
+    try {
+
+      const {
+        data
+      } =
+        await INTERNAL.client
+          .from(
+            CONFIG.TABLES
+              .SYNC_CONFLICTS
+          )
+          .insert({
+
+            user_id:
+              operation.userId,
+
+            module_name:
+              operation.moduleName,
+
+            record_type:
+              operation.recordType ||
+              null,
+
+            record_id:
+              operation.recordId ||
+              null,
+
+            local_revision:
+              operation.expectedRevision ??
+              null,
+
+            cloud_revision:
+              cloudRevision,
+
+            local_payload:
+              operation.state ||
+              operation.payload ||
+              null,
+
+            cloud_payload:
+              cloudPayload,
+
+            resolution_status:
+              "unresolved",
+
+            resolution_note:
+              String(
+                error?.message ||
+                error
+              )
+
+          })
+          .select("*")
+          .single();
+
+
+      emit(
+        "conflict",
+        {
+          moduleName:
+            operation.moduleName,
+
+          recordId:
+            operation.recordId ||
+            null
+        }
+      );
+
+
+      return data;
+
+    } catch {
+
+      return null;
+
+    }
+
+  }
+
+
+  // ============================================================
+  // MODULE STATE — LOCAL STAGING
+  // ============================================================
+
+  function stageModuleState(
+    moduleName,
+    state,
+    options = {}
+  ) {
+
+    const userId =
+      requireUserId();
+
+
+    moduleName =
+      requireText(
+        moduleName,
+        "moduleName"
+      );
+
+
+    const existing =
+      readModuleCache(
+        userId,
+        moduleName
+      );
+
+
+    const baseRevision =
+      existing?.dirty
+        ? (
+            existing.baseRevision ??
+            existing.revision ??
+            0
+          )
+        : (
+            existing?.revision ??
+            0
+          );
+
+
+    const envelope = {
+
+      moduleName,
+
+      schemaVersion:
+        options.schemaVersion ||
+        CONFIG.APP_SCHEMA_VERSION,
+
+      state:
+        clone(state),
+
+      revision:
+        existing?.revision ||
+        baseRevision ||
+        0,
+
+      baseRevision,
+
+      dirty: true,
+
+      updatedAt:
+        nowISO(),
+
+      lastCloudSync:
+        existing?.lastCloudSync ||
+        null
+
+    };
+
+
+    if (!writeModuleCache(userId, moduleName, envelope)) throw Error("Device storage could not retain this module edit.");
+
+
+    enqueueOperation({
+
+      kind:
+        "module-state",
+
+      moduleName,
+
+      schemaVersion:
+        envelope.schemaVersion,
+
+      state:
+        envelope.state,
+
+      expectedRevision:
+        baseRevision,
+
+      clientUpdatedAt:
+        envelope.updatedAt,
+
+      deviceId:
+        getDeviceId(),
+
+      appVersion:
+        CONFIG.APP_VERSION
+
+    });
+
+
+    emit(
+      "local-save",
+      {
+        moduleName,
+        dirty: true
+      }
+    );
+
+
+    return clone(envelope);
+
+  }
+
+
+  // ============================================================
+  // MODULE STATE — CLOUD PROCESSOR
+  // ============================================================
+
+  async function processModuleStateOperation(
+    operation
+  ) {
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .rpc(
+          CONFIG.RPC
+            .SAVE_MODULE_STATE,
+          {
+
+            p_module_name:
+              operation.moduleName,
+
+            p_schema_version:
+              operation.schemaVersion,
+
+            p_state:
+              operation.state,
+
+            p_expected_revision:
+              operation.expectedRevision,
+
+            p_client_updated_at:
+              operation.clientUpdatedAt,
+
+            p_device_id:
+              operation.deviceId,
+
+            p_app_version:
+              operation.appVersion
+
+          }
+        );
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    const row =
+      normaliseSupabaseRow(
+        data
+      );
+
+
+    if (!row) {
+
+      throw new Error(
+        "Cloud save returned no module state."
+      );
+
+    }
+
+
+    const userId = operation.userId;
+    if (row.user_id && row.user_id !== userId) throw Error('Cloud response owner mismatch.');
+    const newest = getQueue(userId).find(item => item.id === operation.id);
+    const current = readModuleCache(userId, operation.moduleName);
+    const newer = newest && !sameQueuedEdit(newest, operation);
+    const envelope = {
+      moduleName: operation.moduleName, schemaVersion: row.schema_version,
+      state: newer ? newest.state : clone(row.state), revision: row.revision,
+      baseRevision: row.revision, dirty: Boolean(newer),
+      updatedAt: newer ? newest.clientUpdatedAt : row.updated_at,
+      lastCloudSync: row.last_synced_at || nowISO()
+    };
+    if (newest && !(current?.revision > row.revision) && !writeModuleCache(userId, operation.moduleName, envelope))
+      throw Error('The cloud saved this revision but device storage could not retain its acknowledgment.');
+
+    return row;
+
+  }
+
+
+  // ============================================================
+  // MODULE STATE — SAVE
+  // ============================================================
+
+  async function saveModuleState(
+    moduleName,
+    state,
+    options = {}
+  ) {
+
+    await initialize();
+
+    requireUserId();
+
+
+    stageModuleState(
+      moduleName,
+      state,
+      options
+    );
+
+
+    if (!INTERNAL.online) {
+
+      emit(
+        "queued-offline",
+        {
+          moduleName
+        }
+      );
+
+      return {
+        queued: true,
+        offline: true
+      };
+
+    }
+
+
+    await flushQueue();
+
+
+    const cache =
+      readModuleCache(
+        INTERNAL.user.id,
+        moduleName
+      );
+
+
+    return {
+
+      queued:
+        Boolean(
+          cache?.dirty
+        ),
+
+      offline: false,
+
+      revision:
+        cache?.revision || null,
+
+      state:
+        clone(
+          cache?.state
+        )
+
+    };
+
+  }
+
+
+  // ============================================================
+  // MODULE STATE — AUTO SAVE
+  // ============================================================
+
+  function autoSaveModuleState(
+    moduleName,
+    state,
+    options = {}
+  ) {
+
+    if (
+      !INTERNAL.user?.id
+    ) {
+      throw new Error(
+        "Aurum Cloud: login required before auto-save."
+      );
+    }
+
+
+    stageModuleState(
+      moduleName,
+      state,
+      options
+    );
+
+
+    const delay =
+      Number(
+        options.delayMs
+      ) || 800;
+
+
+    const existingTimer =
+      INTERNAL.autoSaveTimers
+        .get(moduleName);
+
+
+    if (existingTimer) {
+
+      clearTimeout(
+        existingTimer
+      );
+
+    }
+
+
+    const timer =
+      setTimeout(
+        async () => {
+
+          INTERNAL.autoSaveTimers
+            .delete(
+              moduleName
+            );
+
+
+          if (
+            INTERNAL.online
+          ) {
+
+            try {
+              await flushQueue();
+            } catch {
+              // Queue remains for retry.
+            }
+
+          }
+
+        },
+        delay
+      );
+
+
+    INTERNAL.autoSaveTimers
+      .set(
+        moduleName,
+        timer
+      );
+
+
+    return {
+      staged: true
+    };
+
+  }
+
+
+  // ============================================================
+  // MODULE STATE — LOAD
+  // ============================================================
+
+  async function loadModuleState(
+    moduleName,
+    options = {}
+  ) {
+
+    await initialize();
+
+
+    const userId =
+      requireUserId();
+
+
+    moduleName =
+      requireText(
+        moduleName,
+        "moduleName"
+      );
+
+
+    let local =
+      readModuleCache(
+        userId,
+        moduleName
+      );
+
+
+    /*
+     * If local data has unsynced changes,
+     * never blindly overwrite it with cloud data.
+     */
+
+    if (
+      local?.dirty &&
+      INTERNAL.online
+    ) {
+
+      try {
+
+        await flushQueue();
+
+        local =
+          readModuleCache(
+            userId,
+            moduleName
+          );
+
+      } catch {
+        // Local copy remains protected.
+      }
+
+    }
+
+
+    if (
+      local?.dirty
+    ) {
+
+      return {
+
+        source:
+          "local-unsynced",
+
+        ...clone(local)
+
+      };
+
+    }
+
+
+    if (
+      !INTERNAL.online
+    ) {
+
+      return local
+        ? {
+            source:
+              "local-offline",
+
+            ...clone(local)
+          }
+        : null;
+
+    }
+
+
+    try {
+
+      const {
+        data,
+        error
+      } =
+        await INTERNAL.client
+          .from(
+            CONFIG.TABLES
+              .MODULE_STATE
+          )
+          .select("*").eq("user_id", userId)
+          .eq(
+            "module_name",
+            moduleName
+          )
+          .maybeSingle();
+
+
+      if (error) {
+        throw error;
+      }
+
+
+      if (INTERNAL.user?.id !== userId) throw Error("The tracker session changed during loading.");
+      const latest = readModuleCache(userId,moduleName);
+      if (latest?.dirty) return {source:"local-unsynced",...clone(latest)};
+      if (latest && (!data || latest.revision > data.revision)) return {source:"local",...clone(latest)};
+      if (!data) {
+
+        return local
+          ? {
+              source:
+                "local",
+
+              ...clone(local)
+            }
+          : null;
+
+      }
+
+
+      const envelope = {
+
+        moduleName,
+
+        schemaVersion:
+          data.schema_version,
+
+        state:
+          clone(data.state),
+
+        revision:
+          data.revision,
+
+        baseRevision:
+          data.revision,
+
+        dirty: false,
+
+        updatedAt:
+          data.updated_at,
+
+        lastCloudSync:
+          data.last_synced_at ||
+          nowISO()
+
+      };
+
+
+      writeModuleCache(
+        userId,
+        moduleName,
+        envelope
+      );
+
+
+      return {
+
+        source:
+          "cloud",
+
+        ...clone(envelope)
+
+      };
+
+    } catch (error) {
+
+      if (
+        isNetworkError(error) &&
+        local
+      ) {
+
+        return {
+
+          source:
+            "local-fallback",
+
+          ...clone(local)
+
+        };
+
+      }
+
+
+      throw error;
+
+    }
+
+  }
+
+
+  // ============================================================
+  // RECORD — LOCAL STAGING
+  // ============================================================
+
+  function stageModuleRecord(
+    moduleName,
+    recordType,
+    recordId,
+    payload,
+    options = {}
+  ) {
+
+    const userId =
+      requireUserId();
+
+
+    moduleName =
+      requireText(
+        moduleName,
+        "moduleName"
+      );
+
+    recordType =
+      requireText(
+        recordType,
+        "recordType"
+      );
+
+    recordId =
+      requireText(
+        recordId,
+        "recordId"
+      );
+
+
+    const existing =
+      readRecordCache(
+        userId,
+        moduleName,
+        recordType,
+        recordId
+      );
+
+
+    const baseRevision =
+      existing?.dirty
+        ? (
+            existing.baseRevision ??
+            existing.revision ??
+            0
+          )
+        : (
+            existing?.revision ??
+            0
+          );
+
+
+    const envelope = {
+
+      moduleName,
+
+      recordType,
+
+      recordId,
+
+      schemaVersion:
+        options.schemaVersion ||
+        CONFIG.APP_SCHEMA_VERSION,
+
+      payload:
+        clone(payload),
+
+      revision:
+        existing?.revision ||
+        baseRevision ||
+        0,
+
+      baseRevision,
+
+      dirty: true,
+
+      deletedAt:
+        options.deletedAt ||
+        null,
+
+      updatedAt:
+        nowISO()
+
+    };
+
+
+    writeRecordCache(
+      userId,
+      moduleName,
+      recordType,
+      recordId,
+      envelope
+    );
+
+
+    enqueueOperation({
+
+      kind:
+        "module-record",
+
+      moduleName,
+
+      recordType,
+
+      recordId,
+
+      schemaVersion:
+        envelope.schemaVersion,
+
+      payload:
+        envelope.payload,
+
+      expectedRevision:
+        baseRevision,
+
+      clientUpdatedAt:
+        envelope.updatedAt,
+
+      deletedAt:
+        envelope.deletedAt,
+
+      deviceId:
+        getDeviceId(),
+
+      appVersion:
+        CONFIG.APP_VERSION
+
+    });
+
+
+    return clone(envelope);
+
+  }
+
+
+  async function processModuleRecordOperation(
+    operation
+  ) {
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .rpc(
+          CONFIG.RPC
+            .SAVE_MODULE_RECORD,
+          {
+
+            p_module_name:
+              operation.moduleName,
+
+            p_record_type:
+              operation.recordType,
+
+            p_record_id:
+              operation.recordId,
+
+            p_schema_version:
+              operation.schemaVersion,
+
+            p_payload:
+              operation.payload,
+
+            p_expected_revision:
+              operation.expectedRevision,
+
+            p_client_updated_at:
+              operation.clientUpdatedAt,
+
+            p_device_id:
+              operation.deviceId,
+
+            p_app_version:
+              operation.appVersion,
+
+            p_deleted_at:
+              operation.deletedAt
+
+          }
+        );
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    const row =
+      normaliseSupabaseRow(
+        data
+      );
+
+
+    if (!row) {
+
+      throw new Error(
+        "Cloud save returned no module record."
+      );
+
+    }
+
+
+    if (row.user_id && row.user_id !== operation.userId) throw Error('Cloud response owner mismatch.');
+    const newest = getQueue(operation.userId).find(item => item.id === operation.id);
+    const newer = newest && !sameQueuedEdit(newest, operation);
+    if (newest) writeRecordCache(operation.userId, operation.moduleName, operation.recordType, operation.recordId, {
+      moduleName: operation.moduleName, recordType: operation.recordType, recordId: operation.recordId,
+      schemaVersion: row.schema_version, payload: newer ? newest.payload : clone(row.payload),
+      revision: row.revision, baseRevision: row.revision, dirty: Boolean(newer),
+      deletedAt: newer ? newest.deletedAt : row.deleted_at, updatedAt: newer ? newest.clientUpdatedAt : row.updated_at
+    });
+
+    return row;
+
+  }
+
+
+  async function saveModuleRecord(
+    moduleName,
+    recordType,
+    recordId,
+    payload,
+    options = {}
+  ) {
+
+    await initialize();
+
+    requireUserId();
+
+
+    stageModuleRecord(
+      moduleName,
+      recordType,
+      recordId,
+      payload,
+      options
+    );
+
+
+    if (!INTERNAL.online) {
+
+      return {
+        queued: true,
+        offline: true
+      };
+
+    }
+
+
+    await flushQueue();
+
+
+    const cache =
+      readRecordCache(
+        INTERNAL.user.id,
+        moduleName,
+        recordType,
+        recordId
+      );
+
+
+    return {
+
+      queued:
+        Boolean(
+          cache?.dirty
+        ),
+
+      revision:
+        cache?.revision || null,
+
+      payload:
+        clone(
+          cache?.payload
+        )
+
+    };
+
+  }
+
+
+  // ============================================================
+  // MODULE RECORDS — LOAD
+  // ============================================================
+
+  async function loadModuleRecords(
+    moduleName,
+    recordType,
+    options = {}
+  ) {
+
+    await initialize();
+
+
+    const userId =
+      requireUserId();
+
+
+    moduleName =
+      requireText(
+        moduleName,
+        "moduleName"
+      );
+
+    recordType =
+      requireText(
+        recordType,
+        "recordType"
+      );
+
+
+    if (!INTERNAL.online) {
+
+      const ids =
+        readRecordIndex(
+          userId,
+          moduleName,
+          recordType
+        );
+
+
+      return ids
+        .map(
+          id =>
+            readRecordCache(
+              userId,
+              moduleName,
+              recordType,
+              id
+            )
+        )
+        .filter(Boolean)
+        .filter(
+          item =>
+            options.includeDeleted ||
+            !item.deletedAt
+        )
+        .map(
+          item => ({
+            source:
+              "local-offline",
+            ...clone(item)
+          })
+        );
+
+    }
+
+
+    let query =
+      INTERNAL.client
+        .from(
+          CONFIG.TABLES
+            .MODULE_RECORDS
+        )
+        .select("*")
+        .eq(
+          "module_name",
+          moduleName
+        )
+        .eq(
+          "record_type",
+          recordType
+        );
+
+
+    if (
+      !options.includeDeleted
+    ) {
+
+      query =
+        query.is(
+          "deleted_at",
+          null
+        );
+
+    }
+
+
+    const {
+      data,
+      error
+    } =
+      await query
+        .order(
+          "updated_at",
+          {
+            ascending: false
+          }
+        );
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    for (
+      const row of
+      data || []
+    ) {
+
+      writeRecordCache(
+        userId,
+        moduleName,
+        recordType,
+        row.record_id,
+        {
+
+          moduleName,
+
+          recordType,
+
+          recordId:
+            row.record_id,
+
+          schemaVersion:
+            row.schema_version,
+
+          payload:
+            clone(row.payload),
+
+          revision:
+            row.revision,
+
+          baseRevision:
+            row.revision,
+
+          dirty: false,
+
+          deletedAt:
+            row.deleted_at,
+
+          updatedAt:
+            row.updated_at
+
+        }
+      );
+
+    }
+
+
+    return clone(
+      data || []
+    );
+
+  }
+
+
+  // ============================================================
+  // MODULE SETTINGS
+  // ============================================================
+
+  async function saveModuleSetting(
+    moduleName,
+    settingKey,
+    value
+  ) {
+
+    await initialize();
+
+
+    const userId =
+      requireUserId();
+
+
+    moduleName =
+      requireText(
+        moduleName,
+        "moduleName"
+      );
+
+    settingKey =
+      requireText(
+        settingKey,
+        "settingKey"
+      );
+
+
+    const operation = {
+
+      kind:
+        "setting",
+
+      moduleName,
+
+      settingKey,
+
+      row: {
+
+        user_id:
+          userId,
+
+        module_name:
+          moduleName,
+
+        setting_key:
+          settingKey,
+
+        value:
+          clone(value),
+
+        schema_version:
+          CONFIG.APP_SCHEMA_VERSION,
+
+        writer_app_version:
+          CONFIG.APP_VERSION,
+
+        last_write_device_id:
+          getDeviceId()
+
+      }
+
+    };
+
+
+    enqueueOperation(
+      operation
+    );
+
+
+    if (
+      INTERNAL.online
+    ) {
+      await flushQueue();
+    }
+
+
+    return true;
+
+  }
+
+
+  async function loadModuleSettings(
+    moduleName
+  ) {
+
+    await initialize();
+
+    requireUserId();
+
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .from(
+          CONFIG.TABLES
+            .MODULE_SETTINGS
+        )
+        .select("*")
+        .eq(
+          "module_name",
+          moduleName
+        );
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    const result = {};
+
+
+    for (
+      const row of
+      data || []
+    ) {
+
+      result[
+        row.setting_key
+      ] =
+        clone(
+          row.value
+        );
+
+    }
+
+
+    return result;
+
+  }
+
+
+  // ============================================================
+  // PERIOD SNAPSHOTS
+  // ============================================================
+
+  async function savePeriodSnapshot(
+    snapshot
+  ) {
+
+    await initialize();
+
+
+    const userId =
+      requireUserId();
+
+
+    const operation = {
+
+      kind:
+        "snapshot",
+
+      moduleName:
+        requireText(
+          snapshot.moduleName,
+          "snapshot.moduleName"
+        ),
+
+      periodType:
+        requireText(
+          snapshot.periodType,
+          "snapshot.periodType"
+        ),
+
+      periodStart:
+        requireText(
+          snapshot.periodStart,
+          "snapshot.periodStart"
+        ),
+
+      periodEnd:
+        requireText(
+          snapshot.periodEnd,
+          "snapshot.periodEnd"
+        ),
+
+      snapshotType:
+        requireText(
+          snapshot.snapshotType,
+          "snapshot.snapshotType"
+        ),
+
+      reportingCurrency:
+        snapshot.reportingCurrency ||
+        "NATIVE",
+
+      calculationVersion:
+        String(
+          snapshot.calculationVersion ||
+          "1"
+        ),
+
+      row: {
+
+        user_id:
+          userId,
+
+        module_name:
+          snapshot.moduleName,
+
+        period_type:
+          snapshot.periodType,
+
+        period_start:
+          snapshot.periodStart,
+
+        period_end:
+          snapshot.periodEnd,
+
+        period_label:
+          snapshot.periodLabel ||
+          null,
+
+        snapshot_type:
+          snapshot.snapshotType,
+
+        reporting_currency:
+          snapshot.reportingCurrency ||
+          "NATIVE",
+
+        timezone:
+          snapshot.timezone ||
+          Intl.DateTimeFormat()
+            .resolvedOptions()
+            .timeZone ||
+          "UTC",
+
+        calculation_version:
+          String(
+            snapshot.calculationVersion ||
+            "1"
+          ),
+
+        schema_version:
+          snapshot.schemaVersion ||
+          CONFIG.APP_SCHEMA_VERSION,
+
+        source_data_hash:
+          snapshot.sourceDataHash ||
+          null,
+
+        source_revisions:
+          clone(
+            snapshot.sourceRevisions ||
+            {}
+          ),
+
+        metrics:
+          clone(
+            snapshot.metrics ||
+            {}
+          ),
+
+        breakdowns:
+          clone(
+            snapshot.breakdowns ||
+            {}
+          ),
+
+        comparison:
+          clone(
+            snapshot.comparison ||
+            {}
+          ),
+
+        previous_snapshot_id:
+          snapshot.previousSnapshotId ||
+          null,
+
+        notes:
+          clone(
+            snapshot.notes ||
+            {}
+          ),
+
+        writer_app_version:
+          CONFIG.APP_VERSION,
+
+        generated_at:
+          snapshot.generatedAt ||
+          nowISO()
+
+      }
+
+    };
+
+
+    enqueueOperation(
+      operation
+    );
+
+
+    if (
+      INTERNAL.online
+    ) {
+      await flushQueue();
+    }
+
+
+    return true;
+
+  }
+
+
+  async function loadPeriodSnapshots(
+    moduleName,
+    options = {}
+  ) {
+
+    await initialize();
+
+    requireUserId();
+
+
+    let query =
+      INTERNAL.client
+        .from(
+          CONFIG.TABLES
+            .PERIOD_SNAPSHOTS
+        )
+        .select("*")
+        .eq(
+          "module_name",
+          moduleName
+        );
+
+
+    if (
+      options.periodType
+    ) {
+      query =
+        query.eq(
+          "period_type",
+          options.periodType
+        );
+    }
+
+
+    if (
+      options.snapshotType
+    ) {
+      query =
+        query.eq(
+          "snapshot_type",
+          options.snapshotType
+        );
+    }
+
+
+    if (
+      options.reportingCurrency
+    ) {
+      query =
+        query.eq(
+          "reporting_currency",
+          options.reportingCurrency
+        );
+    }
+
+
+    query =
+      query.order(
+        "period_start",
+        {
+          ascending: false
+        }
+      );
+
+
+    if (
+      options.limit
+    ) {
+      query =
+        query.limit(
+          Number(
+            options.limit
+          )
+        );
+    }
+
+
+    const {
+      data,
+      error
+    } =
+      await query;
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    return clone(
+      data || []
+    );
+
+  }
+
+
+  // ============================================================
+  // SETTINGS/SNAPSHOT QUEUE PROCESSORS
+  // ============================================================
+
+  async function processSettingOperation(
+    operation
+  ) {
+
+    const {
+      error
+    } =
+      await INTERNAL.client
+        .from(
+          CONFIG.TABLES
+            .MODULE_SETTINGS
+        )
+        .upsert(
+          operation.row,
+          {
+            onConflict:
+              "user_id,module_name,setting_key"
+          }
+        );
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    return true;
+
+  }
+
+
+  async function processSnapshotOperation(
+    operation
+  ) {
+
+    const {
+      error
+    } =
+      await INTERNAL.client
+        .from(
+          CONFIG.TABLES
+            .PERIOD_SNAPSHOTS
+        )
+        .upsert(
+          operation.row,
+          {
+            onConflict:
+              "user_id,module_name,period_type,period_start,period_end,snapshot_type,reporting_currency,calculation_version"
+          }
+        );
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    return true;
+
+  }
+
+
+  // ============================================================
+  // QUEUE EXECUTION
+  // ============================================================
+
+  async function processOperation(
+    operation
+  ) {
+
+    switch (
+      operation.kind
+    ) {
+
+      case "module-state":
+        return processModuleStateOperation(
+          operation
+        );
+
+      case "module-record":
+        return processModuleRecordOperation(
+          operation
+        );
+
+      case "setting":
+        return processSettingOperation(
+          operation
+        );
+
+      case "snapshot":
+        return processSnapshotOperation(
+          operation
+        );
+
+      default:
+        throw new Error(
+          `Unknown sync operation: ${operation.kind}`
+        );
+
+    }
+
+  }
+
+
+  function sameQueuedEdit(a,b) {
+    return a.id === b.id && a.editToken === b.editToken;
+  }
+
+  async function flushQueue() {
+    await initialize();
+    const owner = INTERNAL.user?.id;
+    if (!owner || !INTERNAL.online || INTERNAL.syncing)
+      return {processed:0,remaining:owner?getQueue(owner).length:0,alreadySyncing:INTERNAL.syncing};
+    if (navigator.locks?.request)
+      return navigator.locks.request(CONFIG.LOCAL_PREFIX + ":sync:" + owner, () => drainQueue(owner));
+    return drainQueue(owner);
+  }
+
+  async function drainQueue(userId) {
+    if (INTERNAL.user?.id !== userId || INTERNAL.syncing) return {processed:0,remaining:getQueue(userId).length};
+    INTERNAL.syncing = true;
+    INTERNAL.lastError = null;
+    emit("sync-start");
+    let processed = 0, queue = getQueue(userId);
+    try {
+      while (INTERNAL.user?.id === userId && INTERNAL.online) {
+        queue = getQueue(userId);
+        if (!queue.length) break;
+        const operation = queue[0];
+        if (operation.userId !== userId) throw Error("Pending operation belongs to another user.");
+        try {
+          const row = await processOperation(operation);
+          // Re-read after the RPC. Other modules or tabs can stage edits during that await.
+          queue = getQueue(userId);
+          const index = queue.findIndex(item => item.id === operation.id);
+          if (index >= 0) {
+            if (sameQueuedEdit(queue[index],operation)) queue.splice(index,1);
+            else if (Number.isFinite(row?.revision)) queue[index].expectedRevision = row.revision;
+            saveQueue(userId,queue);
+          }
+          processed++;
+          if (INTERNAL.user?.id !== userId) break;
+          await logSyncEvent({moduleName:operation.moduleName,eventType:"sync_success",status:"success"});
+        } catch (error) {
+          if (INTERNAL.user?.id !== userId) break;
+          if (isRevisionConflict(error)) {
+            const recorded = await recordConflict(operation,error);
+            queue = getQueue(userId);
+            if (!recorded) { INTERNAL.lastError = error; break; }
+            queue = queue.filter(item => !sameQueuedEdit(item,operation));
+            saveQueue(userId,queue);
+            continue;
+          }
+          INTERNAL.lastError = error;
+          if (isNetworkError(error)) {
+            INTERNAL.online = false;
+            emit("offline",{error:String(error.message || error)});
+          } else {
+            queue = getQueue(userId);
+            const item = queue.find(item => sameQueuedEdit(item,operation));
+            if (item) {
+              item.attempts = (Number(item.attempts) || 0) + 1;
+              item.lastError = String(error.message || error);
+              item.lastAttemptAt = nowISO();
+              saveQueue(userId,queue);
+            }
+            emit("sync-error",{error:String(error.message || error)});
+          }
+          break;
+        }
+      }
+
+      if (
+        processed > 0
+      ) {
+
+        INTERNAL.lastSync =
+          nowISO();
+
+
+        safeLocalSet(
+          lastSyncKey(userId),
+          INTERNAL.lastSync
+        );
+
+      }
+
+
+      return {
+
+        processed,
+
+        remaining:
+          queue.length
+
+      };
+
+    } finally {
+
+      INTERNAL.syncing =
+        false;
+
+
+      emit(
+        "sync-end",
+        {
+          processed,
+          remaining:
+            queue.length
+        }
+      );
+
+    }
+
+  }
+
+
+  // ============================================================
+  // SCHEMA REGISTRY
+  // ============================================================
+
+  async function loadSchemaRegistry() {
+
+    await initialize();
+
+    requireUserId();
+
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .from(
+          CONFIG.TABLES
+            .SCHEMA_REGISTRY
+        )
+        .select("*")
+        .order(
+          "scope_name"
+        );
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    return clone(
+      data || []
+    );
+
+  }
+
+
+  async function checkSchemaCompatibility(
+    scopeName
+  ) {
+
+    await initialize();
+
+    requireUserId();
+
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .from(
+          CONFIG.TABLES
+            .SCHEMA_REGISTRY
+        )
+        .select("*")
+        .eq(
+          "scope_name",
+          scopeName
+        )
+        .maybeSingle();
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    if (!data) {
+
+      return {
+        compatible: true,
+        registryMissing: true
+      };
+
+    }
+
+
+    const appSchema =
+      CONFIG.APP_SCHEMA_VERSION;
+
+
+    return {
+
+      compatible:
+        appSchema >=
+          data.minimum_supported_schema_version &&
+        appSchema <=
+          data.current_schema_version,
+
+      appSchemaVersion:
+        appSchema,
+
+      minimumSupported:
+        data.minimum_supported_schema_version,
+
+      currentSchemaVersion:
+        data.current_schema_version,
+
+      contractVersion:
+        data.contract_version,
+
+      row:
+        clone(data)
+
+    };
+
+  }
+
+
+  // ============================================================
+  // MODULE PRESENCE
+  //
+  // Used later by Unified Dashboard:
+  //
+  // "3/3 user data stores found"
+  // ============================================================
+
+  async function getModulePresence(
+    moduleNames = [
+      CONFIG.MODULES.ETF,
+      CONFIG.MODULES.CFD,
+      CONFIG.MODULES.CASH_SAVINGS
+    ]
+  ) {
+
+    await initialize();
+
+    requireUserId();
+
+
+    const names =
+      moduleNames
+        .map(cleanText)
+        .filter(Boolean);
+
+
+    if (!names.length) {
+
+      return {
+        requested: 0,
+        found: 0,
+        missing: [],
+        modules: []
+      };
+
+    }
+
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .from(
+          CONFIG.TABLES
+            .MODULE_STATE
+        )
+        .select(
+          "module_name,revision,updated_at,last_synced_at"
+        )
+        .in(
+          "module_name",
+          names
+        );
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    const foundNames =
+      new Set(
+        (data || [])
+          .map(
+            row =>
+              row.module_name
+          )
+      );
+
+
+    return {
+
+      requested:
+        names.length,
+
+      found:
+        foundNames.size,
+
+      missing:
+        names.filter(
+          name =>
+            !foundNames.has(name)
+        ),
+
+      modules:
+        clone(
+          data || []
+        )
+
+    };
+
+  }
+
+
+  // ============================================================
+  // CLOUD BACKUP FOUNDATION
+  // ============================================================
+
+  async function createCloudBackup({
+    backupType = "manual",
+    backupScope = "all",
+    moduleName = null,
+    payload,
+    schemaManifest = {},
+    note = null
+  }) {
+
+    await initialize();
+
+
+    const userId =
+      requireUserId();
+
+
+    if (!INTERNAL.online) {
+
+      throw new Error(
+        "Cloud backup requires an internet connection."
+      );
+
+    }
+
+
+    const {
+      data,
+      error
+    } =
+      await INTERNAL.client
+        .from(
+          CONFIG.TABLES
+            .APP_BACKUPS
+        )
+        .insert({
+
+          user_id:
+            userId,
+
+          backup_type:
+            backupType,
+
+          backup_scope:
+            backupScope,
+
+          module_name:
+            moduleName,
+
+          app_schema_version:
+            CONFIG.APP_SCHEMA_VERSION,
+
+          schema_manifest:
+            clone(
+              schemaManifest
+            ),
+
+          payload:
+            clone(payload),
+
+          note
+
+        })
+        .select("*")
+        .single();
+
+
+    if (error) {
+      throw error;
+    }
+
+
+    return data;
+
+  }
+
+
+  // ============================================================
+  // RAW LOCAL CACHE ACCESS
+  //
+  // Used later by adapters and migration.
+  // ============================================================
+
+  function getCachedModuleState(
+    moduleName
+  ) {
+
+    if (
+      !INTERNAL.user?.id
+    ) {
+      return null;
+    }
+
+
+    return clone(
+      readModuleCache(
+        INTERNAL.user.id,
+        moduleName
+      )
+    );
+
+  }
+
+
+  function getPendingQueue() {
+
+    if (
+      !INTERNAL.user?.id
+    ) {
+      return [];
+    }
+
+
+    return clone(
+      getQueue(
+        INTERNAL.user.id
+      )
+    );
+
+  }
+
+
+  // ============================================================
+  // PUBLIC API
+  // ============================================================
+
+  const API = Object.freeze({
+
+    // Lifecycle
+    initialize,
+
+    getClient:
+      () => INTERNAL.client,
+
+    getStatus,
+
+
+    // Authentication
+    auth: Object.freeze({
+
+      signUp,
+
+      signIn,
+
+      signOut,
+
+      getSession,
+
+      getUser
+
+    }),
+
+
+    // Profile
+    profile: Object.freeze({
+
+      load:
+        loadProfile,
+
+      get:
+        getProfile
+
+    }),
+
+
+    // Device
+    device: Object.freeze({
+
+      getId:
+        getDeviceId,
+
+      getMetadata:
+        getDeviceMetadata,
+
+      register:
+        registerInstallation
+
+    }),
+
+
+    // Complete module snapshots
+    module: Object.freeze({
+
+      stage:
+        stageModuleState,
+
+      save:
+        saveModuleState,
+
+      autoSave:
+        autoSaveModuleState,
+
+      load:
+        loadModuleState,
+
+      getCached:
+        getCachedModuleState,
+
+      presence:
+        getModulePresence
+
+    }),
+
+
+    // Record-level cloud storage
+    records: Object.freeze({
+
+      stage:
+        stageModuleRecord,
+
+      save:
+        saveModuleRecord,
+
+      load:
+        loadModuleRecords
+
+    }),
+
+
+    // Module settings
+    settings: Object.freeze({
+
+      save:
+        saveModuleSetting,
+
+      load:
+        loadModuleSettings
+
+    }),
+
+
+    // Historical analysis
+    periods: Object.freeze({
+
+      save:
+        savePeriodSnapshot,
+
+      load:
+        loadPeriodSnapshots
+
+    }),
+
+
+    // Schema
+    schema: Object.freeze({
+
+      loadRegistry:
+        loadSchemaRegistry,
+
+      check:
+        checkSchemaCompatibility
+
+    }),
+
+
+    // Backup
+    backup: Object.freeze({
+
+      create:
+        createCloudBackup
+
+    }),
+
+
+    // Synchronisation
+    sync: Object.freeze({
+
+      flush:
+        flushQueue,
+
+      pending:
+        getPendingQueue
+
+    }),
+
+
+    // Constants for module adapters
+    constants: Object.freeze({
+
+      modules:
+        CONFIG.MODULES,
+
+      tables:
+        CONFIG.TABLES,
+
+      evidenceBucket:
+        CONFIG.EVIDENCE_BUCKET,
+
+      appVersion:
+        CONFIG.APP_VERSION,
+
+      schemaVersion:
+        CONFIG.APP_SCHEMA_VERSION,
+
+      contractVersion:
+        CONFIG.CLOUD_CONTRACT_VERSION
+
+    })
+
+  });
+
+
+  // ============================================================
+  // READ-ONLY GLOBAL EXPORT
+  // ============================================================
+
+  Object.defineProperty(
+    window,
+    "AurumCloud",
+    {
+      value: API,
+      writable: false,
+      configurable: false
+    }
+  );
+
+
+  // ============================================================
+  // DO NOT AUTO-INITIALISE HERE
+  //
+  // The page will initialise AurumCloud only after:
+  //
+  // 1. Supabase CDN script loads
+  // 2. supabase-config.js loads
+  // 3. aurum-cloud.js loads
+  //
+  // This prevents race conditions.
+  // ============================================================
+
+})();
+</script>
+<script data-included="shared/linked-ledger.js">
+// Module-owned transfers carry both sides in the same saved transaction.
+window.LinkedLedger = (() => {
+  const currencies = ['TWD', 'USD', 'SZL'];
+  const round = n => Math.sign(n) * Math.round((Math.abs(n) + Number.EPSILON) * 100) / 100;
+  const positive = n => Number.isFinite(n) && n > 0;
+  const direct = value => String(value || '').startsWith('account:');
+  function dayNow() {
+    const now = new Date();
+    return new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  }
+  function monthEnd(month) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw Error('Choose a valid month.');
+    const end = new Date(month + '-01T00:00:00Z');
+    end.setUTCMonth(end.getUTCMonth() + 1, 0);
+    const day = end.toISOString().slice(0, 10);
+    if (day > dayNow()) throw Error('This month has not ended yet.');
+    return day;
+  }
+  function accounts(env, owner) {
+    const d = env?.state?.budgetFunding;
+    const p = env?.state?.store?.profiles?.find(row => row.id === d?.profileId);
+    if (!owner || env?.source !== 'cloud' || env.dirty || env.state.ownerId !== owner ||
+        d?.ownerId !== owner || !Array.isArray(p?.accounts)) throw Error('Load a synced Budgeting account register.');
+    return p.accounts.map(({id, name, status, currency}) => ({id, name, status, currency}));
+  }
+  function choices(select, directory) {
+    for (const a of directory?.accounts || []) {
+      if (a.status !== 'inactive' && currencies.includes(a.currency))
+        select.add(new Option('Fund from ' + a.name + ' (' + a.currency + ')', 'account:' + a.id));
+    }
+  }
+  const pendingRates=new Map();
+  function prefetch(date) {
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>dayNow())return;
+    const key='aurum:daily-usd:v1:'+date;
+    if(localStorage.getItem(key)||pendingRates.has(date))return;
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),4500);
+    const task=fetch('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@'+date+'/v1/currencies/usd.min.json',
+      {signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer'})
+      .then(response=>response.ok?response.json():null).then(data=>{
+        if(data?.date===date&&positive(data.usd?.szl)&&positive(data.usd?.twd))
+          localStorage.setItem(key,JSON.stringify({USD:1,SZL:data.usd.szl,TWD:data.usd.twd,provider:'currency-api'}));
+      }).catch(()=>{}).finally(()=>{clearTimeout(timer);pendingRates.delete(date);});
+    pendingRates.set(date,task);
+  }
+  function rate(date, from, to, hint) {
+    if (from === to) return 1;
+    let suggested = Number(hint);
+    if (!positive(suggested)) {
+      let table;
+      try {
+        table = JSON.parse(localStorage.getItem('aurum:daily-usd:v1:' + date));
+        if (!table) {
+          const live = JSON.parse(localStorage.getItem('pilotprofit_fx_usd_v1'));
+          if (live?.time_last_update_unix && new Date(live.time_last_update_unix * 1000).toISOString().slice(0,10) === date)
+            table = live.rates;
+        }
+      } catch {}
+      suggested = table?.[to] / table?.[from];
+    }
+    const raw = prompt(date + ' · Confirm the booked exchange rate. 1 ' + from + ' equals how many ' + to + '?',
+      positive(suggested) ? String(Number(suggested.toPrecision(12))) : '');
+    if (raw === null) throw Error('Entry cancelled.');
+    const value = Number(raw);
+    if (!positive(value)) throw Error('Enter the positive exchange rate used for this transaction.');
+    return value;
+  }
+  function booking(directory, selection, {module, date, amount, currency, kind, baseHint, id}) {
+    const account = directory?.accounts?.find(a => 'account:' + a.id === selection && a.status !== 'inactive');
+    const base = directory?.currency;
+    if (!account || !currencies.includes(account.currency) || !currencies.includes(base) || !currencies.includes(currency))
+      throw Error('Choose an active registered Budgeting account with a supported currency.');
+    if (kind !== 'deposit') throw Error('Use a saved Budgeting movement for withdrawals.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) ||
+        new Date(date).toISOString().slice(0,10) !== date || date > dayNow() || !positive(amount) || !positive(round(amount)))
+      throw Error('Enter the actual deposit date and a positive amount.');
+    const reportRate = rate(date, currency, base, baseHint);
+    const bankRate = account.currency === base ? reportRate : rate(date, currency, account.currency);
+    if (!confirm('Transfer ' + round(amount * bankRate) + ' ' + account.currency + ' from ' + account.name +
+        ' to fund ' + round(amount) + ' ' + currency + ' on ' + date + '?')) throw Error('Transfer cancelled.');
+    return {id:id || 'module-' + crypto.randomUUID(), origin:'module', profileId:directory.profileId, module, date, accountId:account.id,
+      amount:round(amount), currency, kind, rate:reportRate, base, fee:0,
+      accountFx:{account:{accountId:account.id, from:currency, to:account.currency, unitsPerSource:bankRate, date, source:'Confirmed at booking'}}};
+  }
+  function count(book, actualText, note) {
+    const actual = Number(actualText);
+    if (!Number.isFinite(book) || String(actualText ?? '').trim() === '' || !Number.isFinite(actual) || !note?.trim())
+      throw Error('Enter a statement balance and a reason or statement reference.');
+    if (![book, actual].every(n => Number.isSafeInteger(Math.round(n * 100)))) throw Error('Balance outside the supported range.');
+    return {book:round(book), actual:round(actual), delta:round(round(actual)-round(book)), note:note.trim()};
+  }
+  return {accounts, choices, booking, direct, rate, prefetch, count, monthEnd, dayNow, round};
+})();
+
+</script>
 <script>
 (() => {
   'use strict';
@@ -419,7 +4557,8 @@ body::before{
   function normalizeTicker(value) {
     let ticker = String(value || '').trim().toUpperCase();
     if (!ticker) return '';
-    if (/^\d{4,6}$/.test(ticker)) ticker += '.TW';
+    if (/^\d{4,6}[A-Z]?(?:\.TWO?)?$/.test(ticker))
+      return ticker.replace(/\.TWO?$/, '') + '.TW';
     return ticker;
   }
 
@@ -491,6 +4630,14 @@ body::before{
       String(a.id || '').localeCompare(String(b.id || ''));
   }
 
+  function officialCloseTime(rawDate) {
+    const digits=String(rawDate || '').replace(/[/-]/g,'');
+    if (!/^\d{7,8}$/.test(digits)) return '';
+    const year=digits.length===7 ? Number(digits.slice(0,3))+1911 : Number(digits.slice(0,4));
+    const day=year+'-'+digits.slice(-4,-2)+'-'+digits.slice(-2);
+    return isValidCalendarDate(day) ? new Date(day+'T13:30:00+08:00').toISOString() : '';
+  }
+
   function normalizeQuote(ticker, quote) {
     if (!isObject(quote)) return null;
     const normalizedTicker = normalizeTicker(ticker || quote.ticker || quote.code);
@@ -505,7 +4652,7 @@ body::before{
       previousClose,
       priceChange: parseNumber(quote.priceChange, price - previousClose),
       change,
-      updated: String(quote.updated || quote.marketTime || quote.fetchedAt || quote.timestamp || ''),
+      updated: (/official.*clos/i.test(quote.source || '') && officialCloseTime(quote.marketDate)) || String(quote.updated || quote.marketTime || quote.fetchedAt || quote.timestamp || ''),
       source: String(quote.source || 'Saved').trim() || 'Saved',
       currency: 'TWD'
     };
@@ -1361,7 +5508,12 @@ body::before{
     if(flowKind(record)){
       if(busyPosting)return;busyPosting=true;
       try{
-        const id=$('bookingRef').value,b=await verifiedBooking(id);
+        const id=$('bookingRef').value;
+        let b;
+        if(LinkedLedger.direct(id)){
+          if(!runtime.verifiedCloudRead||!await loadDirectory()||!ensureEditable()||!canPublishQuoteRefresh())throw Error('Reload ETF and Budgeting before posting.');
+          b=LinkedLedger.booking(directory,id,{module:'etf',date:record.date,amount:brokerAmount(record),currency:'TWD',kind:flowKind(record)});
+        }else b=await verifiedBooking(id);
         if(id!==$('bookingRef').value||$('shade').style.display==='none')throw Error('Review the selected transaction.');
         const current=candidateRecordFromForm();
         if(!current||['kind','date','qty','price','fees','amount','cashRoute','ticker','note'].some(k=>current[k]!==record[k]))throw Error('Form changed. Review and retry.');
@@ -1538,15 +5690,15 @@ body::before{
   async function fetchTwseQuote(ticker) {
     ticker = normalizeTicker(ticker);
     const code = ticker.replace(/\.TW$/i,'');
-    if (!/^\d{4,6}$/.test(code)) throw new Error(`Unsupported Taiwan ticker ${ticker}.`);
+    if (!/^\d{4,6}[A-Z]?$/.test(code)) throw new Error(`Unsupported Taiwan ticker ${ticker}.`);
     let lastError=null;
     for (const marketCode of [`tse_${code}.tw`,`otc_${code}.tw`]) {
       try {
         const url = `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=${encodeURIComponent(marketCode)}&json=1&delay=0`;
         const data=await fetchTwseJson(url);
-        const market = data?.msgArray?.find(item=>String(item?.c||'')===code) || data?.msgArray?.[0];
+        const market = data?.msgArray?.find(item=>String(item?.c||'')===code);
         if (!market) throw new Error(`No TWSE/TPEX quote returned for ${ticker}.`);
-        const candidates = [market.z, market.a?.split('_')[0], market.b?.split('_')[0], market.y]
+        const candidates = [market.z, market.y]
           .map(v=>Number(v)).filter(v=>Number.isFinite(v)&&v>0);
         const price = candidates[0];
         if (!(price>0)) throw new Error(`No usable Taiwan market price for ${ticker}.`);
@@ -1564,7 +5716,6 @@ body::before{
     if (!wanted.size) return [];
     const rows = await fetchTwseJson('https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL');
     if (!Array.isArray(rows)) throw new Error('TWSE official daily-close feed returned an invalid response.');
-    const fetchedAt = nowIso();
     const quotes=[];
     for (const row of rows) {
       const code=String(row?.Code||'').trim();
@@ -1578,14 +5729,24 @@ body::before{
       const date=String(row?.Date||'').trim();
       quotes.push(normalizeQuote(ticker,{
         price, previousClose:previousClose>0?previousClose:price, change,
-        updated:fetchedAt, marketDate:date, source:'TWSE official close'
+        marketDate:date, source:'TWSE official close'
       }));
     }
     return quotes.filter(Boolean);
   }
 
   async function requestMarketQuotes(symbols) {
-    const unique = [...new Set(symbols.map(normalizeTicker).filter(Boolean))].slice(0,40);
+    const unique = [...new Set(symbols.map(normalizeTicker).filter(Boolean))]; 
+    if (unique.length > 40) {
+      const results=[];
+      let edgeFailure;
+      for (let start=0;start<unique.length;start+=40) {
+        try { results.push(...await requestMarketQuotes(unique.slice(start,start+40))); }
+        catch (error) { edgeFailure=error; }
+      }
+      if (!results.length) throw edgeFailure;
+      return results;
+    }
     if (!unique.length) return [];
     const byTicker=new Map();
     let edgeError=null;
@@ -1654,13 +5815,13 @@ body::before{
       const list=await requestMarketQuotes([ticker]);
       if(!list.length) throw new Error('No price returned.');
       if(!sameSession() || runtime.conflictLocked || (runtime.verifiedCloudRead && !canPublishQuoteRefresh())) return false;
-      const priorValue=computePortfolio().net;
+      const previous=JSON.stringify(runtime.quotes[ticker] || null);
       storeQuotes(list);
       const latest = runtime.quotes[ticker] || list[0];
       if(display&&isActive()){display.textContent=`${money(latest.price)} · ${latest.source} · ${pct(latest.change)}`;display.className='';}
       if(isActive() && ($('kind')?.value==='buy'||$('kind')?.value==='sell') && !runtime.executionPriceTouched) $('price').value=latest.price;
       if(isActive()) updateTradePreview();
-      if(runtime.initialized && runtime.verifiedCloudRead && Math.abs(computePortfolio().net-priorValue)>EPS)
+      if(runtime.initialized && runtime.verifiedCloudRead && JSON.stringify(runtime.quotes[ticker] || null)!==previous)
         markLocalMutation('ETF holding valuation updated · cloud sync in 10 seconds',{renderNow:false,silentMessage:true});
       else persistLocalState();
       if(!silent) showMessage(`${ticker} market price updated.`);
@@ -1682,6 +5843,7 @@ body::before{
     showMessage('Updating Taiwan ETF market prices…',false,0);
     try {
       const list=await requestMarketQuotes(holdings.map(h=>h.ticker));
+      if (!canPublishQuoteRefresh()) return showMessage('Reload the synced ETF ledger before applying these quotes.',true);
       storeQuotes(list);
       markLocalMutation('Market prices updated · cloud sync in 10 seconds',{renderNow:true,silentMessage:true});
       showMessage(`${list.length} Taiwan ETF price(s) updated. Missing quotes continue using saved/manual or cost fallback prices.`);
@@ -1757,13 +5919,17 @@ body::before{
       const sel=$(id),old=sel.value;
       sel.replaceChildren(new Option('Select a Budgeting movement',''));
       for(const b of directory?.funding||[]){
+      if(b.origin==='module')continue;
         const used=runtime.transactions.find(r=>r.budgetLink?.id===b.id);
         if(used&&(id==='bookingRef'||used.id!==$('attachRecord').value))continue;
         sel.add(new Option(b.date+' · '+directory.accounts.find(a=>a.id===b.accountId).name+' · '+b.kind+' '+b.amount+' '+b.currency+' · '+b.id,b.id));
       }
-      sel.value=old;
+      if(id==='bookingRef')LinkedLedger.choices(sel,directory);sel.value=old;
     }
   }
+for(const field of ['bookingRef','date'])$(field).addEventListener('change',()=>{
+  if(LinkedLedger.direct($('bookingRef').value))LinkedLedger.prefetch($('date').value);
+});
   function fundingControls(){
     const kind=$('kind').value,route=$('cashRoute').value;
     $('bookingFields').hidden=!flowKind({kind,cashRoute:route});
@@ -1780,9 +5946,9 @@ body::before{
       if(rows.some(b=>!validBooking(b)||b.base!==d.currency||!d.accounts.some(a=>a.id===b.accountId)||
         b.kind==='withdrawal'&&!rows.some(a=>a.kind==='deposit'&&a.accountId===b.accountId&&a.date<=b.date))||
         new Set(rows.map(b=>b.id)).size!==rows.length)throw Error('Review invalid or duplicate ETF references in Budgeting.');
-      directory={...d,funding:rows};fillReferences();
+      directory={...d,accounts:LinkedLedger.accounts(env,owner),funding:rows};fillReferences();
       const posted=runtime.transactions.filter(flowKind).map(observed);
-      const issues=[...rows.filter(b=>!posted.some(x=>sameBooking(x,b))),...posted.filter(x=>!rows.some(b=>sameBooking(x,b)))];
+      const issues=[...rows.filter(b=>!posted.some(x=>sameBooking(x,b))),...posted.filter(x=>x.origin!=='module'&&!rows.some(b=>sameBooking(x,b)))];
       $('etfBudgetStatus').textContent=issues.length?'Review unmatched postings: '+[...new Set(issues.map(i=>i.id))].join(', '):'All ETF funding references match.';
       return true;
     }catch(e){if(ticket===readTicket){directory=null;fillReferences();$('etfBudgetStatus').textContent=e.message;}return false;}
@@ -2429,6 +6595,7 @@ body::before{
       if(runtime.verifiedCloudRead){
         loadDirectory().then(ok=>{if(ok&&runtime.cloudBaseState?.module&&canPublishQuoteRefresh())repairPublishedSummary(runtime.cloudBaseState);});
         maybeRefreshStalePrices();
+        setInterval(()=>{if(!document.hidden)maybeRefreshStalePrices();},15*60*1000);
       }
     }catch(error){
       console.error('ETF initialization failed:',error);
