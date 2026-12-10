@@ -402,6 +402,7 @@ button{cursor:pointer}
   <div class="blocking-card">
     <h2>Checking secure session…</h2>
     <p>CFD Journal uses the Supabase account already authenticated through the Unified Dashboard.</p>
+    <div id="cfdRetryActions" hidden><button type="button" id="cfdRetryStartup">Retry CFD</button> <a href="../../index.html">Return to dashboard</a></div>
   </div>
 </div>
 
@@ -497,7 +498,7 @@ button{cursor:pointer}
         <div id="monthlyBars" class="month-bars"></div>
         <div class="table-wrap">
           <table class="dashboard-table">
-            <thead><tr><th>Month</th><th>Trades</th><th>W</th><th>L</th><th>Win Rate</th><th>Net P/L</th><th>Monthly ROI</th><th>Avg R</th><th>Profit Factor</th><th>Net Funding</th><th>End Realised Equity</th></tr></thead>
+            <thead><tr><th>Month</th><th>Trades</th><th>W</th><th>L</th><th>Win Rate</th><th>Net P/L</th><th>Monthly ROI</th><th>Avg R</th><th>Profit Factor</th><th>Net Funding</th><th>End Realised Equity</th><th>End Settled Balance</th></tr></thead>
             <tbody id="monthlyBody"></tbody>
           </table>
         </div>
@@ -2075,19 +2076,16 @@ button{cursor:pointer}
              * Supabase calls directly inside this callback.
              */
 
+            const previousOwner = INTERNAL.user?.id;
+            INTERNAL.session = session || null;
+            INTERNAL.user = session?.user || null;
+            if (previousOwner !== INTERNAL.user?.id) INTERNAL.profile = null;
+            // Update identity before the sign-in promise resolves. Do network work
+            // outside the SDK callback and skip events superseded by a newer session.
+            const owner = INTERNAL.user?.id;
             setTimeout(
               async () => {
-
-                INTERNAL.session =
-                  session || null;
-
-                INTERNAL.user =
-                  session?.user || null;
-
-                INTERNAL.profile =
-                  null;
-
-
+                if (INTERNAL.session !== (session || null)) return;
                 if (
                   INTERNAL.user?.id
                 ) {
@@ -2119,6 +2117,7 @@ button{cursor:pointer}
                 }
 
 
+                if (INTERNAL.user?.id !== owner) return;
                 emit(
                   "auth-changed",
                   {
@@ -2236,11 +2235,7 @@ button{cursor:pointer}
         "email"
       );
 
-    password =
-      requireText(
-        password,
-        "password"
-      );
+    if (typeof password !== "string" || !password.length) throw Error("Enter your password.");
 
     username =
       requireText(
@@ -2311,11 +2306,7 @@ button{cursor:pointer}
               "email"
             ),
 
-          password:
-            requireText(
-              password,
-              "password"
-            )
+          password
 
         });
 
@@ -2417,6 +2408,7 @@ button{cursor:pointer}
     }
 
 
+    if (INTERNAL.user?.id !== userId) throw Error("Session changed while loading the profile.");
     if (data) {
 
       INTERNAL.profile =
@@ -2483,6 +2475,7 @@ button{cursor:pointer}
     }
 
 
+    if (INTERNAL.user?.id !== userId) throw Error("Session changed while creating the profile.");
     INTERNAL.profile =
       created;
 
@@ -6009,7 +6002,14 @@ function periodReport(c,from,to){
   return row;
 }
 function budgetPublication(){
-  const c=config();if(budgetDirectory)c.currency=budgetDirectory.currency;
+  const c=config();
+  if (budgetDirectory) c.currency=budgetDirectory.currency;
+  if (!budgetCurrencies.includes(c.currency)) {
+    // The original account and currency travel with each linked deposit.
+    const currencies = new Set(funding.filter(row => row.budgetOwner === cloudRuntime.user?.id &&
+      goodLink(row.budgetLink)).map(row => row.budgetLink.base));
+    if (currencies.size === 1) c.currency = [...currencies][0];
+  }
   if(!budgetCurrencies.includes(c.currency))return {settings:c,feed:null};
   const day=nowParts().date,months=[{from:day.slice(0,7)+'-01',to:day},{from:day.slice(0,4)+'-01-01',to:day},...(c.ranges||[])];
   const feed={version:1,ownerId:cloudRuntime.user.id,currency:c.currency,funding:funding.map(echoFunding),periods:[]};
@@ -6267,7 +6267,7 @@ async function loadCloudNow({forceAfterConflict=false,initial=false}={}){
     return true;
   }catch(error){
     setCloudStatus('error','Cloud load failed · current data preserved');
-    if(!initial) toast('Cloud load failed',error?.message||'Current CFD data is preserved.');
+    if(!initial) toast('Cloud load failed',await describeFetchFailure(error,'CFD ledger load failed'));
     return false;
   }finally{
     $('loadCloud').disabled=false;
@@ -6955,7 +6955,8 @@ function realisedTradingNet(){ return trades.filter(t=>t.status==='CLOSED'&&t.re
 function openFunding(){ editingFunding=null;const n=nowParts();setValue('cfdFrom',n.date.slice(0,7)+'-01');setValue('cfdTo',n.date);setValue('cfdQuoteDay',n.date);setValue('cfdBudgetRef','');setValue('fundAmount','');setValue('fundSourceRate','');setValue('fundReference','');setValue('fundNotes','');$('addFundBtn').textContent='Add Ledger Entry';loadBudgetDirectory(); setValue('fundDate',n.date); setValue('fundTime',n.time); setValue('fundType',''); setValue('fundMethod',''); populateFundingFxRate(); $('fundsModal').classList.remove('hidden'); renderFunding(); setTimeout(()=>$('fundAmount').focus(),0); }
 function closeFunding(){ $('fundsModal').classList.add('hidden'); hideValidation('fundValidation'); }
 async function addFunding(){
-  if(fundingBusy||!mutationAllowed()||!cloudRuntime.cloudReadVerified)return;
+  if(fundingBusy||!mutationAllowed())return;
+  if(!cloudRuntime.cloudReadVerified) return showValidation('fundValidation',['Use Load Cloud to verify the CFD ledger, then save this deposit.']);
   const ref=getValue('cfdBudgetRef'),direct=LinkedLedger.direct(ref);let link=budgetDirectory?.funding.find(x=>x.id===ref),old=funding.find(x=>x.id===editingFunding);
   if(!direct&&!link)return showValidation('fundValidation',['Select a synced Budgeting reference.']);
   fundingBusy=true;
@@ -7031,8 +7032,9 @@ function monthlyPerformanceRows(closed){
   closed.forEach(t=>{const k=monthKey(tradeCloseDate(t)); if(k) monthSet.add(k);});
   funding.forEach(x=>{const k=monthKey(x.date); if(k) monthSet.add(k);});
   const recognized=settledTradeDates(trades);
+  for(const date of recognized.values()) monthSet.add(monthKey(date));
   const months=[...monthSet].sort();
-  let cumulativeFunding=funding.some(x=>x.type==='Deposit')?0:earliestRecordedEquity(),cumulativePL=0;
+  let cumulativeFunding=funding.some(x=>x.type==='Deposit')?0:earliestRecordedEquity(),cumulativePL=0,settledPL=0;
   const rows=[];
 
   months.forEach(key=>{
@@ -7055,7 +7057,8 @@ function monthlyPerformanceRows(closed){
     const monthlyROI=roiBase>0?net/roiBase*100:null;
 
     cumulativeFunding+=netFunding;
-    cumulativePL+=closed.filter(t=>monthKey(recognized.get(t.id))===key).reduce((sum,t)=>sum+(tradeNet(t)??0),0);
+    cumulativePL+=net;
+    settledPL+=closed.filter(t=>monthKey(recognized.get(t.id))===key).reduce((sum,t)=>sum+(tradeNet(t)??0),0);
 
     rows.push({
       key,label:monthLabel(key),trades:monthTrades.length,wins,losses,
@@ -7063,7 +7066,7 @@ function monthlyPerformanceRows(closed){
       net,roi:monthlyROI,
       avgR:rs.length?rs.reduce((a,b)=>a+b,0)/rs.length:null,
       pf:grossLoss>0?grossWins/grossLoss:(grossWins>0?Infinity:null),
-      netFunding,endEquity:cumulativeFunding+cumulativePL
+      netFunding,endEquity:cumulativeFunding+cumulativePL,settledBalance:cumulativeFunding+settledPL
     });
   });
   return rows;
@@ -7157,7 +7160,7 @@ function renderDashboard(){
       <td>${r.avgR==null?'—':r.avgR.toFixed(2)+'R'}</td>
       <td>${r.pf==null?'—':r.pf===Infinity?'∞':r.pf.toFixed(2)}</td>
       <td class="${r.netFunding>0?'positive':r.netFunding<0?'negative':''}">${money(r.netFunding)}</td>
-      <td>${money(r.endEquity)}</td>
+      <td>${money(r.endEquity)}</td><td>${money(r.settledBalance)}</td>
     </tr>`).join('');
 
     const maxAbs=Math.max(...monthly.map(r=>Math.abs(r.net)),1);
@@ -7863,7 +7866,27 @@ function stateIntegrityWarnings(){
   return warnings;
 }
 
+async function describeFetchFailure(error, action) {
+  const detail = error?.message || String(error);
+  if (!/failed to fetch|networkerror|network request failed|fetch failed|load failed/i.test(detail)) return action + ': ' + detail;
+  if (navigator.onLine === false) return action + ': this browser is offline. Reconnect and retry.';
+  const config = window.AURUM_SUPABASE_CONFIG;
+  if (!config?.SUPABASE_URL || !config.SUPABASE_PUBLISHABLE_KEY) return action + ': the shared Supabase configuration did not load. Reload the hosted tracker.';
+  const endpoint = new URL('/auth/v1/health', config.SUPABASE_URL);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4500);
+  try {
+    const response = await fetch(endpoint, {headers:{apikey:config.SUPABASE_PUBLISHABLE_KEY}, signal:controller.signal, cache:'no-store', credentials:'omit'});
+    if (response.ok) return action + ': the original request failed, but this browser can now reach Supabase Auth. Retry once. If it repeats, check the failed request in DevTools → Network.';
+    return action + ': the Auth connection check returned HTTP ' + response.status + ' from ' + endpoint.hostname + '.';
+  } catch {
+    return action + ': this browser could not reach ' + endpoint.hostname + '. Try another network or check whether a browser extension is blocking this host.';
+  } finally {
+    clearTimeout(timer);
+  }
+}
 async function initializeModule(){
+  let stage = "CFD session check failed";
 
   try{
     if(!window.AurumCloud) throw new Error('Shared Aurum Cloud engine did not load.');
@@ -7872,8 +7895,13 @@ async function initializeModule(){
     if(!user?.id){ await redirectForMissingSession('session-required'); return; }
 
     cloudRuntime.user=deepClone(user);
+    stage = "CFD profile load failed";
     try{ cloudRuntime.profile=await AurumCloud.profile.load(); }
-    catch{ cloudRuntime.profile=AurumCloud.profile.get?.()||null; }
+    catch(error){
+      const cached=AurumCloud.profile.get?.();
+      if(cached?.user_id!==user.id) throw Error('CFD profile: '+(error?.message||error));
+      cloudRuntime.profile=cached;
+    }
     if(!sessionOwnershipValid()){ await redirectForMissingSession('session-changed'); return; }
     cloudRuntime.username=cleanUsername(cloudRuntime.profile?.username||cloudRuntime.profile?.display_name||`user_${String(user.id).slice(0,8)}`)||`user_${String(user.id).slice(0,8)}`;
     activateCompatibilityScope(cloudRuntime.profile||{username:cloudRuntime.username},user.id);
@@ -7892,14 +7920,12 @@ async function initializeModule(){
     resolveHubLink();
     setCloudStatus('pending',navigator.onLine?'Loading authenticated CFD state…':'Offline · loading local CFD cache…');
 
-    let result=null;
-    try{
-      result=await AurumCloud.module.load(CLOUD_MODULE_ID);
-      cloudRuntime.cloudReadVerified=result?.source==='cloud'||(!result&&AurumCloud.getStatus().online);
-    }
-    catch(error){ console.warn('Initial CFD cloud load:',error); }
+    stage = "CFD ledger load failed";
+    const result=await AurumCloud.module.load(CLOUD_MODULE_ID);
+    cloudRuntime.cloudReadVerified=result?.source==='cloud'||(!result&&AurumCloud.getStatus().online);
 
     if(!sessionOwnershipValid()){ await redirectForMissingSession('session-changed'); return; }
+    stage = "CFD Journal startup failed";
     let migrationNeeded=claimed;
     if(result){
       if(result.source==='local-unsynced'){
@@ -7948,9 +7974,10 @@ async function initializeModule(){
     $('sessionGate').hidden=false;
     const card=$('sessionGate').querySelector('.blocking-card');
     card.querySelector('h2').textContent='CFD Journal could not initialize';
-    card.querySelector('p').textContent=`${error?.message||'Unknown initialization error.'} Returning to the Unified Dashboard.`;
+    card.querySelector('p').textContent=await describeFetchFailure(error,stage);
+    $('cfdRetryActions').hidden=false;
     setCloudStatus('error','CFD initialization failed');
-    setTimeout(()=>location.replace(`${ROOT_URL}?reason=module-initialization-error`),1800);
+
   }
 }
 
@@ -7964,6 +7991,7 @@ document.addEventListener('visibilitychange',()=>{
 });
 window.addEventListener('beforeunload',stageBeforeUnload);
 
+$('cfdRetryStartup').onclick=()=>location.reload();
 initializeModule();
 })();
 </script>
