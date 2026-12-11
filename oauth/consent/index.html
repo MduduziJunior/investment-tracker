@@ -11,30 +11,31 @@ const requestId=new URL(location.href).searchParams.get('authorization_id');
 const CLIENT='242715b3-57fd-409a-b574-cf7af1680a53';
 const CALLBACK='https://chatgpt.com/connector/oauth/3iv5V9-7YWWX';
 const say=s=>$('status').textContent=s;
-let client,busy=false,deadline=0,reviewedUser=null,timer;
-function clearReview(){clearTimeout(timer);reviewedUser=null;$('review').hidden=true;$('allow').disabled=true;$('deny').disabled=true;}
+let client,busy=false,deadline=0,reviewedUser=null,reviewedScopes=null,timer;
+function clearReview(){clearTimeout(timer);reviewedUser=null;reviewedScopes=null;$('review').hidden=true;$('allow').disabled=true;$('deny').disabled=true;}
 function stop(message){clearReview();$('retry').hidden=true;say(message);}
-function validateDetails(d){const scopes=String(d?.scope||'').trim().split(/\s+/).filter(Boolean);return d?.authorization_id===requestId&&d.client?.id===CLIENT&&d.redirect_uri===CALLBACK&&scopes.length===1&&scopes[0]==='email';}
+function normalizedScopes(value){return typeof value==='string'?value.trim().split(/\s+/).filter(Boolean).sort().join(' '):'';}
+function validateDetails(d){const scopes=normalizedScopes(d?.scope);return d?.authorization_id===requestId&&d.client?.id===CLIENT&&d.redirect_uri===CALLBACK&&(scopes==='email'||scopes==='email offline_access openid');}
 async function check(){if(busy)return;busy=true;clearReview();$('retry').hidden=true;try{
 const {data,error}=await client.auth.getUser();
 if(error||!data?.user||data.user.is_anonymous){say('No verified sign-in. Open your normal Investment Tracker, sign in, then return here.');$('retry').hidden=false;return;}
 const result=await client.auth.oauth.getAuthorizationDetails(requestId);
 if(result.error||!validateDetails(result.data)){stop('Authorization could not be verified, or was already approved. Start a fresh connection.');return;}
-reviewedUser=data.user.id;deadline=Date.now()+60000;timer=setTimeout(()=>stop('Review expired. Restart the connection.'),60000);
-$('details').textContent='Application: Aurum Imperium Financial Assistant · OAuth scope: email · Access: permitted read-only production financial records.';
+reviewedUser=data.user.id;reviewedScopes=normalizedScopes(result.data.scope);deadline=Date.now()+60000;timer=setTimeout(()=>stop('Review expired. Restart the connection.'),60000);
+$('details').textContent='Application: Aurum Imperium Financial Assistant · OAuth scopes: '+reviewedScopes+' · Access: permitted read-only production financial records. '+(reviewedScopes.includes('offline_access')?'Offline access permits token refresh until authorization is revoked.':'');
 $('review').hidden=false;$('allow').disabled=false;$('deny').disabled=false;say('Approve only if you initiated this connection.');
 }catch{stop('Unable to verify authorization. Restart the connection.');}finally{busy=false;}}
 async function decide(approve){if(busy||!reviewedUser)return;busy=true;$('allow').disabled=true;$('deny').disabled=true;try{
 if(Date.now()>deadline)throw Error();
 const u=await client.auth.getUser();if(u.error||u.data?.user?.id!==reviewedUser||u.data.user.is_anonymous)throw Error();
-const details=await client.auth.oauth.getAuthorizationDetails(requestId);if(details.error||!validateDetails(details.data)||Date.now()>deadline)throw Error();
+const details=await client.auth.oauth.getAuthorizationDetails(requestId);if(details.error||!validateDetails(details.data)||normalizedScopes(details.data.scope)!==reviewedScopes||Date.now()>deadline)throw Error();
 const response=approve?await client.auth.oauth.approveAuthorization(requestId,{skipBrowserRedirect:true}):await client.auth.oauth.denyAuthorization(requestId,{skipBrowserRedirect:true});
 if(response.error||!response.data?.redirect_url)throw Error();
 const dest=new URL(response.data.redirect_url),allowed=new URL(CALLBACK);
 if(dest.protocol!=='https:'||dest.origin!==allowed.origin||dest.pathname!==allowed.pathname||dest.username||dest.password||dest.hash)throw Error();
 clearReview();location.assign(dest.href);
 }catch{stop('Authorization did not complete. Restart the connection.');}finally{busy=false;}}
-async function start(){if(!requestId||requestId.length>200||!/^[\w-]+$/.test(requestId)){stop('Consent page ready. Start the OAuth connection in ChatGPT.');return;}
+async function start(){if(!requestId||requestId.length>200||!/^[\w-]+$/.test(requestId)){stop('Consent page ready (scope compatibility v3). Start the OAuth connection in ChatGPT.');return;}
 const cfg=window.AURUM_SUPABASE_CONFIG;
 if(!cfg||cfg.SUPABASE_URL!=='https://ikdgulwhduhgfssrudls.supabase.co'||cfg.LOCAL_PREFIX!=='aurum_imperium_cloud_v1'||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(cfg.SUPABASE_PUBLISHABLE_KEY))throw Error();
 const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm');
