@@ -1,36 +1,45 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; connect-src https://ikdgulwhduhgfssrudls.supabase.co; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'"><title>Aurum Imperium — Production consent</title><style>
-*{box-sizing:border-box}body{margin:0;background:#101b16;color:#edf0eb;font:16px/1.55 system-ui,sans-serif}main{max-width:580px;margin:6vh auto;padding:26px;border:1px solid #a99255;border-radius:16px;background:#18271f}h1{font-size:25px;margin:10px 0}p{margin:12px 0}label{display:block;margin-top:14px}input,button{font:inherit;width:100%;padding:12px;border-radius:8px;border:1px solid #b5a36d}input{background:#101b16;color:#fff}button{background:#dfc27c;color:#162016;margin-top:12px;font-weight:600;cursor:pointer}button:disabled{opacity:.45;cursor:default}small{color:#c6d2c9}#status,#details{overflow-wrap:anywhere}#deny{background:transparent;color:#edf0eb}.tag{font-size:12px;letter-spacing:2px;color:#e1c47a}[hidden]{display:none!important}@media(max-width:650px){main{margin:16px}}
-</style></head><body><main><div class="tag">AURUM IMPERIUM · PRODUCTION · READ ONLY</div><h1>Connect your financial assistant</h1><p>Authorize ChatGPT to retrieve your permitted production financial records. This connection cannot register, change or delete financial records. It connects to the original Investment Tracker only after you explicitly authorize it.</p><p id="status" role="status">Checking authorization request…</p><form id="login" hidden><label for="email">Investment Tracker email</label><input type="email" id="email" autocomplete="username" required><label for="password">Investment Tracker password</label><input type="password" id="password" autocomplete="current-password" required><button id="signin" type="submit">Sign in to Investment Tracker</button><p><small>Use your normal Investment Tracker account. Do not enter your database administrator password.</small></p></form><section id="review" hidden><p id="details"></p><button id="allow" disabled>Approve read-only access</button><button id="deny" disabled>Deny</button></section><small>Sessions are held in memory, not browser storage. Close this page if you did not start the connection. The page uses the pinned Supabase JavaScript SDK.</small></main><script type="module">
-const URL_BASE='https://ikdgulwhduhgfssrudls.supabase.co';
-const PUBLIC_KEY="sb_publishable_vOV1oLhP1whL1pzuH8bNyQ_CMKeH917";
-const CLIENT='242715b3-57fd-409a-b574-cf7af1680a53';
-const CALLBACK='https://chatgpt.com/connector/oauth/D03PpX3GYjYy';
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; connect-src https://ikdgulwhduhgfssrudls.supabase.co; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Aurum Imperium — Production consent</title>
+<style>body{background:#101b16;color:#edf0eb;font:16px/1.55 system-ui,sans-serif;margin:0}main{max-width:580px;margin:6vh auto;padding:26px;background:#18271f;border:1px solid #a99255;border-radius:16px}button{font:inherit;padding:12px;margin:8px 0;border-radius:8px;border:1px solid #b5a36d;background:#dfc27c;color:#162016;cursor:pointer;width:100%}button:disabled{opacity:.45;cursor:default}a{color:#dfc27c}small{color:#c6d2c9}[hidden]{display:none!important}</style>
+</head><body><main><small>AURUM IMPERIUM · PRODUCTION · READ ONLY</small><h1>Authorize financial assistant</h1><p>Review access to permitted saved financial records. This connection cannot register, change or delete financial transactions.</p><p id="status" role="status">Checking authorization request…</p><p><a href="../../" target="_blank" rel="noopener noreferrer">Open your normal Investment Tracker</a></p><button id="retry" hidden>Check existing sign-in</button><section id="review" hidden><p id="details"></p><button id="allow" disabled>Approve read-only access</button><button id="deny" disabled>Deny</button></section><small>This page has no login form. Use your normal Investment Tracker to sign in. Review expires after 60 seconds.</small></main>
+<script src="../../shared/supabase-config.js"></script>
+<script type="module">
 const $=id=>document.getElementById(id);
 const requestId=new URL(location.href).searchParams.get('authorization_id');
-const say=m=>{$('status').textContent=m;};
-const stop=m=>{$('allow').disabled=true;$('deny').disabled=true;$('login').hidden=true;say(m);};
-const callback=v=>{const u=new URL(v),b=new URL(CALLBACK);if(u.protocol!=='https:'||u.username||u.password||u.origin!==b.origin||u.pathname!==b.pathname||u.hash)throw Error('Unexpected callback');return u.href;};
-async function start(){
- if(!requestId||requestId.length>200||!/^[\w-]+$/.test(requestId)){stop('Consent page is ready. Start the OAuth connection in ChatGPT to continue.');return;}
- const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm');
- const client=createClient(URL_BASE,PUBLIC_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
- let busy=false,originalUserId=null,deadline=0,timer;
- $('login').hidden=false;say('Sign in with your Investment Tracker account.');
- async function verify(){if(Date.now()>deadline)throw Error('Expired');const {data,error}=await client.auth.getUser();if(error||data?.user?.id!==originalUserId||data.user.is_anonymous)throw Error('Session changed');}
- async function review(){
-  const {data,error}=await client.auth.oauth.getAuthorizationDetails(requestId);
-  if(error||!data)throw Error('Request unavailable');
-  if(!('authorization_id' in data)){stop('This request has already been authorized. Revoke the prior application grant and restart for a fresh consent review.');return;}
-  const scopes=String(data.scope||'').trim().split(/\s+/).filter(Boolean);
-  if(data.authorization_id!==requestId||data.client?.id!==CLIENT||data.redirect_uri!==CALLBACK||scopes.length!==1||scopes[0]!=='email')throw Error('Client, callback or scopes differ');
-  $('details').textContent='Application: Aurum Imperium Financial Assistant · Scope: email · Access: read-only permitted production financial records.';
-  $('login').hidden=true;$('review').hidden=false;deadline=Date.now()+120000;timer=setTimeout(()=>stop('Consent expired. Restart the connection in ChatGPT.'),120000);
-  $('allow').disabled=false;$('deny').disabled=false;say('Review this request. Approve only if you initiated it.');
- }
- $('login').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;$('signin').disabled=true;say('Verifying Investment Tracker login…');let password=$('password').value;$('password').value='';try{const {data,error}=await client.auth.signInWithPassword({email:$('email').value.trim(),password});password='';if(error||!data?.user||data.user.is_anonymous){say('Investment Tracker sign-in failed. Check your login credentials.');return;}originalUserId=data.user.id;await review();}catch{stop('Unable to verify OAuth request. Restart and check the registered callback and scopes.');}finally{password='';busy=false;$('signin').disabled=false;}};
- async function decide(approved){if(busy)return;busy=true;$('allow').disabled=true;$('deny').disabled=true;say('Verifying authorization…');try{await verify();const r=approved?await client.auth.oauth.approveAuthorization(requestId,{skipBrowserRedirect:true}):await client.auth.oauth.denyAuthorization(requestId,{skipBrowserRedirect:true});if(r.error||!r.data?.redirect_url)throw Error('Consent response unavailable');const dest=callback(r.data.redirect_url);clearTimeout(timer);location.assign(dest);}catch{stop('Authorization failed. Restart the connection.');}}
- $('allow').onclick=()=>decide(true);$('deny').onclick=()=>decide(false);
-}
-start().catch(()=>stop('Unable to initialize Investment Tracker sign-in. Check your network and restart.'));
+const CLIENT='242715b3-57fd-409a-b574-cf7af1680a53';
+const CALLBACK='https://chatgpt.com/connector/oauth/3iv5V9-7YWWX';
+const say=s=>$('status').textContent=s;
+let client,busy=false,deadline=0,reviewedUser=null,timer;
+function clearReview(){clearTimeout(timer);reviewedUser=null;$('review').hidden=true;$('allow').disabled=true;$('deny').disabled=true;}
+function stop(message){clearReview();$('retry').hidden=true;say(message);}
+function validateDetails(d){const scopes=String(d?.scope||'').trim().split(/\s+/).filter(Boolean);return d?.authorization_id===requestId&&d.client?.id===CLIENT&&d.redirect_uri===CALLBACK&&scopes.length===1&&scopes[0]==='email';}
+async function check(){if(busy)return;busy=true;clearReview();$('retry').hidden=true;try{
+const {data,error}=await client.auth.getUser();
+if(error||!data?.user||data.user.is_anonymous){say('No verified sign-in. Open your normal Investment Tracker, sign in, then return here.');$('retry').hidden=false;return;}
+const result=await client.auth.oauth.getAuthorizationDetails(requestId);
+if(result.error||!validateDetails(result.data)){stop('Authorization could not be verified, or was already approved. Start a fresh connection.');return;}
+reviewedUser=data.user.id;deadline=Date.now()+60000;timer=setTimeout(()=>stop('Review expired. Restart the connection.'),60000);
+$('details').textContent='Application: Aurum Imperium Financial Assistant · OAuth scope: email · Access: permitted read-only production financial records.';
+$('review').hidden=false;$('allow').disabled=false;$('deny').disabled=false;say('Approve only if you initiated this connection.');
+}catch{stop('Unable to verify authorization. Restart the connection.');}finally{busy=false;}}
+async function decide(approve){if(busy||!reviewedUser)return;busy=true;$('allow').disabled=true;$('deny').disabled=true;try{
+if(Date.now()>deadline)throw Error();
+const u=await client.auth.getUser();if(u.error||u.data?.user?.id!==reviewedUser||u.data.user.is_anonymous)throw Error();
+const details=await client.auth.oauth.getAuthorizationDetails(requestId);if(details.error||!validateDetails(details.data)||Date.now()>deadline)throw Error();
+const response=approve?await client.auth.oauth.approveAuthorization(requestId,{skipBrowserRedirect:true}):await client.auth.oauth.denyAuthorization(requestId,{skipBrowserRedirect:true});
+if(response.error||!response.data?.redirect_url)throw Error();
+const dest=new URL(response.data.redirect_url),allowed=new URL(CALLBACK);
+if(dest.protocol!=='https:'||dest.origin!==allowed.origin||dest.pathname!==allowed.pathname||dest.username||dest.password||dest.hash)throw Error();
+clearReview();location.assign(dest.href);
+}catch{stop('Authorization did not complete. Restart the connection.');}finally{busy=false;}}
+async function start(){if(!requestId||requestId.length>200||!/^[\w-]+$/.test(requestId)){stop('Consent page ready. Start the OAuth connection in ChatGPT.');return;}
+const cfg=window.AURUM_SUPABASE_CONFIG;
+if(!cfg||cfg.SUPABASE_URL!=='https://ikdgulwhduhgfssrudls.supabase.co'||cfg.LOCAL_PREFIX!=='aurum_imperium_cloud_v1'||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(cfg.SUPABASE_PUBLISHABLE_KEY))throw Error();
+const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm');
+client=createClient(cfg.SUPABASE_URL,cfg.SUPABASE_PUBLISHABLE_KEY,{auth:{storageKey:cfg.LOCAL_PREFIX+'_auth',persistSession:true,autoRefreshToken:false,detectSessionInUrl:false}});
+client.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT')stop('Your Investment Tracker session ended. Restart the connection.');});
+$('retry').onclick=check;$('allow').onclick=()=>decide(true);$('deny').onclick=()=>decide(false);await check();}
+start().catch(()=>stop('Unable to initialize consent. Return to your Investment Tracker.'));
 </script></body></html>
